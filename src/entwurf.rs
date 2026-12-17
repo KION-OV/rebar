@@ -228,7 +228,7 @@ pub fn auftrag(p: &Plan, id: &str) -> Result<serde_json::Value, String> {
     if !focus.iter().any(|x| x.as_str() == Some(id))
         || focus
             .iter()
-            .any(|x| x.as_str().and_then(|k| p.index(k)).is_none())
+            .any(|x| !x.as_str().is_some_and(|k| p.kontext(k)))
     {
         return Err("Träger fehlt im Auftragsfokus oder eine Kennung ist nicht auflösbar.".into());
     }
@@ -274,6 +274,9 @@ pub fn rueckgabe(
     } else {
         feld.auszug()?
     };
+    if let Some(lage) = p.lage(feld) {
+        result["result"]["payload"]["axisReference"] = serde_json::json!(lage);
+    }
     result["result"]["payload"]["sheet"] = serde_json::json!(&s.blatt);
     let key = Sha256::digest(
         result["request"]["operationId"]

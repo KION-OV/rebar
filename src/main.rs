@@ -111,7 +111,7 @@ fn main() -> Result<(), String> {
         d.pruefen(&quelle)?;
         println!(
             "{}",
-            serde_json::json!({"module":profil::ID,"plan":quelle.bezug,"levels":quelle.ebenen.len(),"objects":quelle.teile.len(),
+            serde_json::json!({"module":profil::ID,"plan":quelle.bezug,"levels":quelle.ebenen.len(),"storeys":quelle.hoehen,"objects":quelle.teile.len(),
             "summary":quelle.pfad.is_some().then(||serde_json::json!({"columns":auswertung::SPALTEN,"levels":auswertung::gruppieren(&quelle)})),"hint":quelle.pfad.is_some().then(||fach::pruefe(&quelle)),"preview":d.feld.as_ref().map(|f|f.empfehlung()),"members":d.alle().count()})
         );
         return Ok(());

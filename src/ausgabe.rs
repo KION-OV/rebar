@@ -150,7 +150,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         return Err("Trägereingabe zuerst abschließen.".into());
     }
     let mut out = if csv {
-        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Geraden_mm;Boegen_mm;Verankerung_mm;Einzellänge_mm;Form;Status\r\n")
+        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Geraden_mm;Boegen_mm;Verankerung_mm;Einzellänge_mm;Form;Status;Geschoss;Geschosstoken;FFB_mm;Z_Anfang_mm;Z_Ende_mm;Z_Quelle;Position_Z_mm;Position_ab_FFB_mm\r\n")
     } else {
         format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Verlegeplan und Biegeliste</title><style>body{{font:14px system-ui;color:#112033;max-width:1020px;margin:3em auto}}h1,h2{{color:#00788c}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ccd6dd;text-align:left;padding:6px;overflow-wrap:anywhere}}th{{background:#eff4f8}}p{{overflow-wrap:anywhere}}@media print{{section+section{{break-before:page}}tr{{break-inside:avoid}}}}</style><h1>{} · Verlegeplan und Biegeliste</h1><p>{} · {} · {} · Maße in mm</p><p>{}</p>",html(&p.name),html(&p.bezug.projekt_id),html(&p.bezug.revision),html(&p.bezug.digest),html(&s.notiz))
     };
@@ -171,6 +171,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         s.blatt.sperre(f, v)?;
         let payload = f.payload().map_err(|e| format!("{} · {e}", t.member_id))?;
         let z = f.layout(v)?;
+        let lage = p.lage(f);
         let status = if q.fixture_only {
             "TESTDATEN · keine Freigabe"
         } else if f.freigegeben() {
@@ -206,6 +207,9 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .unwrap()
             }
             out += "</div>";
+            if let Some(l) = &lage {
+                write!(out, "<p>{}</p>", html(&l.text())).unwrap();
+            }
             write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {:?} · Deckung {:?}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],t.axis_mm,t.cover_mm,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,zeichnung).unwrap();
         }
         let mut positions = String::new();
@@ -301,6 +305,33 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                         length(1),
                         row["shapeHash"].as_str().unwrap().into(),
                         status.into(),
+                        lage.as_ref().map(|l| l.name.to_owned()).unwrap_or_default(),
+                        lage.as_ref()
+                            .and_then(|l| l.storey.token.clone())
+                            .unwrap_or_default(),
+                        lage.as_ref()
+                            .and_then(|l| l.storey.ffb_mm)
+                            .map(|n| n.to_string())
+                            .unwrap_or_default(),
+                        t.axis_mm[0][2].to_string(),
+                        t.axis_mm[1][2].to_string(),
+                        lage.as_ref()
+                            .map_or(
+                                if q.fixture_only {
+                                    "Test"
+                                } else {
+                                    "Z manuell absolut"
+                                },
+                                |l| l.source,
+                            )
+                            .to_owned(),
+                        format!("{:.3}", bar["anchorMm"][2].as_f64().unwrap()),
+                        lage.as_ref()
+                            .and_then(|l| l.storey.ffb_mm)
+                            .map(|n| {
+                                format!("{:.3}", bar["anchorMm"][2].as_f64().unwrap() - n as f64)
+                            })
+                            .unwrap_or_default(),
                     ];
                     out += &cells.iter().map(|s| zelle(s)).collect::<Vec<_>>().join(";");
                     out += "\r\n";

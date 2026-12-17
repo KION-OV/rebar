@@ -16,6 +16,23 @@ pub struct Ansicht {
     fix: i32,
 }
 impl Ansicht {
+    pub fn fokus(&self, f: &Feld) -> (usize, Option<i32>) {
+        let v = &f.eingabe;
+        let zone = if self.zone <= v.zones.len() {
+            self.zone
+        } else {
+            0
+        };
+        if self.tab == 3 {
+            return (zone, None);
+        }
+        if let Some(x) = self.auswahl {
+            if let Some(&(i, _)) = f.layout(v).ok().as_ref().and_then(|z| z.stellen.get(&x)) {
+                return (i, Some(x));
+            }
+        }
+        (zone, None)
+    }
     pub fn zeige_entwurf(&mut self) {
         self.entwurf = true;
     }

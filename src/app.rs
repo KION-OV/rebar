@@ -876,6 +876,9 @@ impl App {
             ui.label(title(&format!("Bügel {}", q.structure.mark), 19.));
             ui.label(txt(QUELLE));
             textzeile(ui, "Bezug", &q.plan.member_id);
+            if let Some(l) = self.plan.lage(f) {
+                ui.label(txt(&l.text()));
+            }
             textzeile(
                 ui,
                 if q.manuell() {
@@ -907,6 +910,9 @@ impl App {
             ui.label(title(&v.art, 20.));
             ui.label(txt(&v.token));
             textzeile(ui, "Ebene", &self.plan.ebenen[v.geschoss]);
+            if let Some((_, e)) = self.plan.niveau(&v.token) {
+                ui.label(txt(&e.info()));
+            }
             if v.laenge() > 0. && v.art != "Decke" {
                 textzeile(ui, "Länge", &format!("{} m", zahl(v.laenge(), 3)));
             }
@@ -1031,7 +1037,11 @@ impl App {
             ui.label(txt(t));
         }
         if feld_aktiv {
-            if let Some(v) = self.ki.zeigen(ui, self.stand.fach.feld.as_ref().unwrap()) {
+            let f = self.stand.fach.feld.as_ref().unwrap();
+            if let Some(v) = self
+                .ki
+                .zeigen(ui, f, self.feldansicht.fokus(f), &self.stand.blatt)
+            {
                 let alt = self.stand.clone();
                 self.stand.fach.feld.as_mut().unwrap().eingabe = v;
                 self.feldansicht = Default::default();
@@ -1622,7 +1632,7 @@ impl App {
                 .formular
                 .as_mut()
                 .unwrap()
-                .zeigen(ui, self.plan.eigen());
+                .zeigen(ui, &self.plan);
             match aktion {
                 Some(true) => match self.fertig() {
                     Ok(()) => self.melden("Lokaler Träger übernommen. Keine Freigabe.", false),

@@ -51,6 +51,8 @@ pub struct Formular {
     pub ende: String,
     pub hoehe: String,
     #[serde(default)]
+    pub relativ: bool,
+    #[serde(default)]
     pub profile: String,
     #[serde(default)]
     pub zones: Vec<Zone>,
@@ -114,7 +116,8 @@ impl Formular {
             stand: s.design_revision.clone(),
             anfang: text(&a[..2]),
             ende: text(&b[..2]),
-            hoehe: text(&[a[2], b[2]]),
+            relativ: t.ffb_versatz_mm.is_some(),
+            hoehe: text(&t.ffb_versatz_mm.unwrap_or([a[2], b[2]])),
             profile: t
                 .sections_mm
                 .iter()
@@ -157,6 +160,7 @@ impl Formular {
         let punkt = |p: crate::plan::Pt| format!("{:.0} {:.0}", p.x * 1000., p.y * 1000.);
         Ok(Self {
             id: id.into(),
+            relativ: p.niveau(id).and_then(|(_, e)| e.ffb_mm).is_some(),
             anfang: punkt(obj.a),
             ende: punkt(obj.b),
             ..Default::default()
@@ -185,6 +189,17 @@ impl Formular {
             .iter()
             .map(|row| row.map(|x| x as f64 / 1000.))
             .collect();
+        let ffb_versatz_mm = self.relativ.then_some([z, end_z]);
+        let [z, end_z] = if self.relativ {
+            let base = p
+                .niveau(&id)
+                .and_then(|(_, e)| e.ffb_mm)
+                .ok_or("PLAN-Kote fehlt. Absolute Achshöhen eingeben.")?;
+            let add = |n| base.checked_add(n).ok_or("Höhenversatz zu groß.");
+            [add(z)?, add(end_z)?]
+        } else {
+            [z, end_z]
+        };
         let axis_mm = [[x, y, z], [u, v, end_z]];
         let section_mm = masse(&self.schnitt, "Querschnitt")?;
         let cover_mm = masse(&self.deckung, "Deckung")?;
@@ -255,6 +270,7 @@ impl Formular {
                 member_id: id.clone(),
                 object_version: stand.clone(),
                 release: String::new(),
+                ffb_versatz_mm,
                 axis_mm,
                 section_mm,
                 sections_mm,
@@ -290,7 +306,8 @@ impl Formular {
         f.layout(&f.entwurf)?;
         Ok(f)
     }
-    pub fn zeigen(&mut self, ui: &mut Ui, lokal: bool) -> Option<bool> {
+    pub fn zeigen(&mut self, ui: &mut Ui, plan: &Plan) -> Option<bool> {
+        let lokal = plan.eigen();
         band(ui, "Träger und Bewehrung · lokale Vorgabe");
         ui.label(txt(
             "Alle Maße in mm. Mehrere Werte mit Leerzeichen trennen. Freigaben bleiben extern.",
@@ -311,7 +328,55 @@ impl Formular {
             row(ui, "Anfang X Y", &mut self.anfang);
             row(ui, "Ende X Y", &mut self.ende);
         });
-        row(ui, "Z Anfang und Ende", &mut self.hoehe);
+        let mut basis = None;
+        if let Some((name, e)) = plan.niveau(&self.id) {
+            ui.label(txt(&format!("PLAN · {name} · {}", e.info())));
+            basis = e.ffb_mm;
+            if basis.is_some() || self.relativ {
+                if ui
+                    .checkbox(&mut self.relativ, "Achsversatz ab OK FFB statt absolutem Z")
+                    .changed()
+                {
+                    self.hoehe.clear()
+                }
+            }
+        }
+        row(
+            ui,
+            if self.relativ {
+                "Δ FFB Anfang / Ende"
+            } else {
+                "Z absolut Anfang / Ende"
+            },
+            &mut self.hoehe,
+        );
+        if let Some(z) = basis {
+            if let Ok(werte) = liste(&self.hoehe, "Z") {
+                if matches!(werte.len(), 1 | 2) {
+                    let umgerechnet = werte
+                        .iter()
+                        .map(|&x| {
+                            if self.relativ {
+                                x.checked_add(z)
+                            } else {
+                                x.checked_sub(z)
+                            }
+                        })
+                        .collect::<Option<Vec<_>>>();
+                    if let Some(w) = umgerechnet {
+                        ui.label(txt(&format!(
+                            "{} · {} mm",
+                            if self.relativ {
+                                "Z absolut"
+                            } else {
+                                "Versatz ab FFB"
+                            },
+                            text(&w)
+                        )));
+                    }
+                }
+            }
+        }
         row(ui, "Breite Höhe am Anfang", &mut self.schnitt);
         ui.label(txt("Variable Querschnitte · je Zeile Achsmaß, Breite, Höhe in mm. Dazwischen linear, danach konstant."));
         ui.add(TextEdit::multiline(&mut self.profile).desired_rows(2));

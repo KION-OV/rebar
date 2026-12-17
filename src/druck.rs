@@ -173,8 +173,22 @@ pub fn blaetter(
         pages.push(cuts)
     }
     let mut out=String::from("<style>.blatt{width:390mm;height:265mm;break-before:page;break-after:page;break-inside:avoid;margin:0 auto}.blatt svg{width:390mm;height:265mm;max-height:none;display:block}@media print{html,body{width:392mm;max-width:none;padding:0;margin:0}}</style>");
+    let lage = p
+        .lage(f)
+        .map(|l| {
+            format!(
+                "{} · FFB {} · {} · Z {} / {} mm",
+                l.name,
+                l.storey.ffb_mm.map_or("offen".into(), |z| z.to_string()),
+                l.source,
+                l.z_mm[0],
+                l.z_mm[1]
+            )
+        })
+        .unwrap_or_else(|| format!("Z {} / {} mm", t.axis_mm[0][2], t.axis_mm[1][2]));
+    let lage = html(&lage);
     for (i, content) in pages.iter().enumerate() {
-        write!(out,"<div class='blatt'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 265' font-family='Arial,sans-serif' font-size='3.4' fill='#142c40'><rect x='1' y='1' width='388' height='263' stroke='#123' stroke-width='.35' fill='none'/><text x='9' y='12' font-size='5' font-weight='bold'>{} · {} · {} / {}</text><text x='295' y='12'>Blatt {} / {} · A3 quer · M 1:{n}</text><path d='M1 17 H389 M1 242 H389' stroke='#123' stroke-width='.3'/>{content}<path d='M10 250 V258 M10 254 H110 M110 250 V258' stroke='#123' stroke-width='.3'/><text x='60' y='249' text-anchor='middle'>Kontrollmaß 100 mm</text><text x='120' y='250'>Druck 100 % · keine Seitenanpassung · Maße in mm · Prüfentwurf ohne Fertigungsfreigabe</text><text x='120' y='258'>{} · {} · {} · {}</text></svg></div>",html(&p.name),html(&t.member_id),html(&s.blatt.nummer),html(&s.blatt.index),i+1,pages.len(),html(&s.blatt.land),html(&s.blatt.bundesland),html(&s.blatt.datum),html(&s.blatt.zeichner)).unwrap();
+        write!(out,"<div class='blatt'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 265' font-family='Arial,sans-serif' font-size='3.4' fill='#142c40'><rect x='1' y='1' width='388' height='263' stroke='#123' stroke-width='.35' fill='none'/><text x='9' y='12' font-size='5' font-weight='bold'>{} · {} · {} / {}</text><text x='295' y='12'>Blatt {} / {} · A3 quer · M 1:{n}</text><path d='M1 17 H389 M1 242 H389' stroke='#123' stroke-width='.3'/>{content}<path d='M10 250 V258 M10 254 H110 M110 250 V258' stroke='#123' stroke-width='.3'/><text x='60' y='249' text-anchor='middle'>Kontrollmaß 100 mm</text><text x='120' y='247' font-size='3'>{lage}</text><text x='120' y='252'>Druck 100 % · keine Seitenanpassung · Maße in mm · Prüfentwurf ohne Fertigungsfreigabe</text><text x='120' y='258'>{} · {} · {} · {}</text></svg></div>",html(&p.name),html(&t.member_id),html(&s.blatt.nummer),html(&s.blatt.index),i+1,pages.len(),html(&s.blatt.land),html(&s.blatt.bundesland),html(&s.blatt.datum),html(&s.blatt.zeichner)).unwrap();
     }
     Ok(out)
 }

@@ -52,6 +52,10 @@ impl Ansicht {
                 }
             }
         });
+        let niveau = p.hoehen.get(p.aktiv);
+        if let Some(e) = niveau {
+            ui.label(txt(&e.info()));
+        }
         let q = self.suchtext.to_lowercase();
         let idx = p
             .teile
@@ -113,6 +117,11 @@ impl Ansicht {
                 extent.extend_with(xy(v.a));
                 extent.extend_with(xy(v.b));
             }
+            if let Some(e) = niveau {
+                for &pt in e.umriss.iter().chain(&e.dachrand) {
+                    extent.extend_with(xy(pt));
+                }
+            }
             let scale = ((r.width() - 28.) / extent.width().max(1.))
                 .min((r.height() - 28.) / extent.height().max(1.))
                 * self.zoom;
@@ -120,6 +129,21 @@ impl Ansicht {
                 .verschiebung
                 .clamp(-r.size() * self.zoom, r.size() * self.zoom);
             let at = |p: Pt| r.center() + self.verschiebung + (xy(p) - extent.center()) * scale;
+            if let Some(e) = niveau {
+                let contour = |pts: &[Pt], color| {
+                    if pts.len() >= 3 {
+                        pen.add(Shape::closed_line(
+                            pts.iter().copied().map(at).collect(),
+                            Stroke::new(1.25_f32, color),
+                        ));
+                    }
+                };
+                contour(&e.dachrand, EDGE);
+                contour(&e.umriss, TEAL);
+                for hole in &e.loecher {
+                    contour(hole, Color32::from_rgb(195, 95, 35));
+                }
+            }
             let pick = a.interact_pointer_pos().filter(|_| a.clicked());
             let mut best = 11.;
             let mut next = None;

@@ -1,7 +1,5 @@
-//! Der Auftrag bestimmt vor dem Modellaufruf Ziel und erlaubte Bearbeitung.
-//! Das Modell darf die vorgeschlagene Aktion begründen oder nachfragen.
+//! Die lokale Auslegung eindeutiger Kurzbefehle dient als Gegenprüfung nach der KI-Antwort.
 use crate::fach::{Feld, Vorgabe};
-use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Auftrag {
@@ -260,26 +258,6 @@ impl Auftrag {
         auftrag.aktion = art;
         Ok(auftrag)
     }
-    pub fn parameter(&self) -> Value {
-        let mut v = json!({"tool":if self.mm.is_some(){"layoutLinks"}else{"inspectLinks"},"area":self.ziel});
-        if let Some(x) = self.mm {
-            v[self.aktion] = json!(x)
-        }
-        if let Some(m) = self.maximum {
-            v["maximum"] = json!(m)
-        }
-        v
-    }
-    pub fn schema(&self) -> Value {
-        let mut props =
-            json!({"reason":{"type":"string"},"decision":{"enum":["confirm","clarify"]}});
-        let mut required = vec!["reason".to_owned(), "decision".to_owned()];
-        for (k, v) in self.parameter().as_object().unwrap() {
-            props[k] = json!({"enum":[v]});
-            required.push(k.clone());
-        }
-        json!({"type":"object","properties":props,"required":required,"additionalProperties":false})
-    }
     pub fn vorschau(&self, f: &Feld) -> Result<Vorgabe, String> {
         let mut v = f.eingabe.clone();
         let Some(x) = self.mm else { return Ok(v) };
@@ -300,6 +278,9 @@ impl Auftrag {
                 b.spacing = format!("{x} mm");
                 b.maximum = self.maximum.ok_or("Abstandsregel fehlt.")?
             }
+            "diameter" => b.diameter = x,
+            "radius" => b.radius = Some(x),
+            "shift" => b.shift = x,
             "start" => b.start = x,
             "end" => b.end = x,
             "fix" if !b.locks.contains(&x) => {
@@ -319,6 +300,9 @@ impl Auftrag {
         let label = match self.aktion {
             "spacing" if self.maximum == Some(true) => "Höchstabstand",
             "spacing" => "Exakter Abstand",
+            "diameter" => "Bügeldurchmesser",
+            "radius" => "Biegeradius",
+            "shift" => "Seitlicher Versatz",
             "start" => "Startachse",
             "end" => "Endachse",
             "fix" => "Fixierung setzen",

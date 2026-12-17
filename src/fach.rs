@@ -30,6 +30,8 @@ pub struct Traeger {
     pub member_id: String,
     pub object_version: String,
     pub release: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ffb_versatz_mm: Option<[i32; 2]>,
     pub axis_mm: [[i32; 3]; 2],
     pub section_mm: [i32; 2],
     #[serde(default)]
@@ -229,7 +231,7 @@ impl Quelle {
             || !r.focus.contains(&t.member_id)
             || r.focus
                 .iter()
-                .any(|id| id.trim().is_empty() || (!self.fixture_only && p.index(id).is_none()))
+                .any(|id| id.trim().is_empty() || (!self.fixture_only && !p.kontext(id)))
         {
             return Err("Auftrag, Auswahl oder PLAN-Stand stimmen nicht überein.".into());
         }
@@ -258,6 +260,15 @@ impl Quelle {
         }
 
         let [a, b] = t.axis_mm;
+        if let Some([x, y]) = t.ffb_versatz_mm {
+            let z = p
+                .niveau(&t.member_id)
+                .and_then(|(_, e)| e.ffb_mm)
+                .ok_or("PLAN-Kote für den Versatz fehlt.")?;
+            if !lokal || z.checked_add(x) != Some(a[2]) || z.checked_add(y) != Some(b[2]) {
+                return Err("Lokaler Versatz stimmt nicht mit PLAN und Achshöhen überein.".into());
+            }
+        }
         let mm = |m: f64| m * 1000.;
         let achse = s.axis_m.map(|punkt| punkt.map(mm));
         let schnitt = s.section_m.map(mm);
@@ -354,7 +365,7 @@ impl Quelle {
     }
 }
 impl Vorgabe {
-    fn schritt(&self) -> Ergebnis<i32> {
+    pub(crate) fn schritt(&self) -> Ergebnis<i32> {
         let text = self.spacing.trim();
         let (n, faktor) = if let Some(n) = text.strip_suffix("mm") {
             (n, 1)
@@ -704,7 +715,7 @@ impl Fach {
         self.pruefen(p)?;
         if let Some(path) = &p.pfad {
             let neu = Plan::oeffnen(path, &std::sync::atomic::AtomicBool::new(false))?;
-            if neu.bezug != p.bezug {
+            if neu.bezug != p.bezug || neu.hoehen != p.hoehen || neu.ebenen != p.ebenen {
                 return Err("PLAN-Stand geändert. Bitte neu öffnen.".into());
             }
             if self.alle().any(|f| !f.quelle.manuell()) {

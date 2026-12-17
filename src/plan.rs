@@ -1,6 +1,9 @@
 //! Eigene Träger, Teststand und schreibgeschützte PLAN-Dateien haben getrennte Quellen.
 //! Das Original wird nie als Fachentwurf verwendet oder verändert.
 use crate::kplan;
+#[path = "hoehe.rs"]
+mod hoehe;
+use hoehe::*;
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -13,7 +16,7 @@ pub struct Bezug {
     pub digest: String,
     pub beispiel: bool,
 }
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 pub struct Pt {
     pub x: f64,
     pub y: f64,
@@ -43,12 +46,14 @@ pub struct Plan {
     pub name: String,
     pub bezug: Bezug,
     pub teile: Vec<Bauteil>,
+    pub hoehen: Vec<Ebene>,
     pub ebenen: Vec<String>,
     pub aktiv: usize,
 }
 #[derive(Deserialize)]
 struct Header {
     book: Book,
+    other: Option<Vec<Eintrag>>,
     levels: Vec<Vec<u32>>,
 }
 #[derive(Deserialize)]
@@ -65,12 +70,18 @@ struct Meta {
 }
 #[derive(Deserialize)]
 struct Haus {
+    levels: Option<Vec<Niveau>>,
+    roof: Option<Platte>,
+    #[serde(default)]
+    stairs: Vec<Treppe>,
     active: usize,
     #[serde(default)]
     datum: Datum,
 }
 #[derive(Deserialize, Default)]
 struct Datum {
+    #[serde(default)]
+    offset: f64,
     #[serde(default)]
     ground: usize,
     #[serde(default)]
@@ -124,6 +135,7 @@ impl Plan {
                 beispiel: false,
             },
             teile: vec![],
+            hoehen: vec![],
             ebenen: vec!["Träger".into()],
             aktiv: 0,
         }
@@ -218,6 +230,7 @@ impl Plan {
                 beispiel: true,
             },
             teile,
+            hoehen: vec![],
             ebenen: vec!["EG".into(), "1. OG".into()],
             aktiv: 0,
         }
@@ -230,6 +243,12 @@ impl Plan {
         if !(1..=512).contains(&n) || h.book.meta.uid.trim().is_empty() {
             return Err("Projekt- oder Geschosskennung fehlt.".into());
         }
+        let hoehen = hoehe::lesen(
+            h.book.house.as_ref(),
+            h.other.as_deref(),
+            n,
+            bild.rows.keys().cloned().collect(),
+        )?;
         let (aktiv, datum) = h
             .book
             .house
@@ -315,6 +334,7 @@ impl Plan {
                 digest: rev.digest,
                 beispiel: false,
             },
+            hoehen,
             ebenen,
             aktiv,
             teile,
