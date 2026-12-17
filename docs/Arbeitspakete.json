@@ -1,0 +1,42 @@
+[
+  {
+    "code": "REBAR-01",
+    "product": "KIONOV.rebar",
+    "title": "Träger und Vorgabe",
+    "detail": "Lokale Stabachse, Querschnitt, Deckungsbezug, Formparameter, Durchmesser und Bereich erfassen.",
+    "accept": "Eine Vorgabe außerhalb der Bauteilgrenze wird mit Bezug auf die Endachse abgewiesen. Ein unbezeichneter Abstand ohne Einheit wird nicht übernommen.",
+    "source": "PLAN · selectionWithContext",
+    "order": 1,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "REBAR-02",
+    "product": "KIONOV.rebar",
+    "title": "Verteilung und Restmaß",
+    "detail": "Alle Achsen aus Start, Schritt und Endbedingung in ganzzahligen Millimetern ableiten. Vorhandene Randbügel wiederverwenden.",
+    "accept": "3.600 mm bei 150 mm ergeben 24 Abstände und 25 Positionen. Bei 3.650 mm bleiben 50 mm ungeklärt. Es gibt keine automatische Rundung und keine doppelten Randstäbe.",
+    "source": "PLAN · selectionWithContext",
+    "order": 2,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "REBAR-03",
+    "product": "KIONOV.rebar",
+    "title": "Schnitt und Kollision",
+    "detail": "Schnitt und Modell aus denselben Achskurven und Durchmessern erzeugen. Gegen Längsstäbe, Bauteilgrenzen und hinterlegte Vorgaben prüfen.",
+    "accept": "Ein absichtlich in einen Längsstab verschobener Bügel führt zur markierten Kollision mit beiden Kennungen. Fehlende Biegeradien sperren einen fertigungstauglichen Auszug.",
+    "source": "PLAN · selectionWithContext",
+    "order": 3,
+    "state": "Vorgeschlagen"
+  },
+  {
+    "code": "REBAR-04",
+    "product": "KIONOV.rebar",
+    "title": "Liste und Änderung",
+    "detail": "Gleiche definierte Stabformen mit Quellenkennungen bündeln. Geänderte Formen und gesperrte Positionen im Vergleich zeigen.",
+    "accept": "Im Beispielsatz springt die Zeile B-12 zu genau 25 Bügeln. Nach Rücknahme stehen die vorherigen Kennungen und die unveränderten Auflagerstäbe wieder zur Verfügung.",
+    "source": "PLAN · selectionWithContext",
+    "order": 4,
+    "state": "Vorgeschlagen"
+  }
+]
