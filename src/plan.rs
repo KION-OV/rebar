@@ -38,6 +38,8 @@ impl Bauteil {
     }
 }
 pub struct Plan {
+    pub pfad: Option<std::path::PathBuf>,
+    pub revision_id: String,
     pub name: String,
     pub bezug: Bezug,
     pub teile: Vec<Bauteil>,
@@ -149,6 +151,8 @@ impl Plan {
         }
         Self {
             name: "Campus Lindenhof".into(),
+            pfad: None,
+            revision_id: d["base"]["revisionId"].as_str().unwrap().into(),
             bezug: Bezug {
                 projekt_id: d["base"]["projectId"].as_str().unwrap().into(),
                 revision: d["base"]["revisionId"].as_str().unwrap().into(),
@@ -244,6 +248,8 @@ impl Plan {
         }
         let meta = h.book.meta;
         Ok(Self {
+            pfad: Some(path.to_owned()),
+            revision_id: meta.revision.clone(),
             name: meta.project,
             bezug: Bezug {
                 projekt_id: meta.uid,

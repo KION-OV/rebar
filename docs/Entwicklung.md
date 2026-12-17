@@ -14,7 +14,8 @@ Aus [KIONOV.plan, Stand bf3fb6e](https://github.com/KION-OV/plan/tree/bf3fb6e9d3
 | [app.rs](../src/app.rs) | Arbeitsbereich, Suche, Astra, Tastatur, Verlauf und Wechsel des Modells |
 | [design.rs](../src/design.rs) und [anzeige.rs](../src/anzeige.rs) | Schriften, Menü, Symbole, Farben, Kennzahlen und Zeichenflächen |
 | [profil.rs](../src/profil.rs) | Identität und Einstiegstexte von KIONOV.rebar |
-| [fach.rs](../src/fach.rs) | Fachzustand, Eingabeprüfung, lokaler Vorschlag und Arbeitsfläche |
+| [fach.rs](../src/fach.rs) | Fachzustand, Eingabeprüfung, Verteilung, Kollisionen und PLAN-Rückgabe |
+| [verlegung.rs](../src/verlegung.rs) | Modell, Schnitt, Listenauszug, Vorgabe und Auswahl einzelner Bügel |
 | [auswertung.rs](../src/auswertung.rs) | Bauteilbezug für die Detailplanung |
 | [kplan.rs](../src/kplan.rs) und [plan.rs](../src/plan.rs) | SQLite-Leser, Inhaltsprüfung, Typzuordnung und Ebenen |
 | [ansicht.rs](../src/ansicht.rs) | Grundriss, Objektliste, Filter, Zoom und Auswahl |

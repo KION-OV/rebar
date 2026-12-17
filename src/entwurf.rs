@@ -34,9 +34,7 @@ fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     if s.markierung.as_ref().is_some_and(|k| p.index(k).is_none()) {
         return Err("Die Objektkennung fehlt im geladenen Modell.".into());
     }
-    if !s.fach.gueltig() {
-        return Err("Fachwerte liegen außerhalb des unterstützten Bereichs.".into());
-    }
+    s.fach.aktuell(p)?;
     Ok(())
 }
 pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
@@ -50,6 +48,46 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
         .map_err(|e| e.to_string())?;
     if b.len() as u64 > LIMIT {
         return Err("Der Fachentwurf ist größer als 512 KiB.".into());
+    }
+    let raw: serde_json::Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+    if raw.get("schemaVersion").is_some() || raw.get("request").is_some() {
+        let q = crate::fach::paket(p)?;
+        let r = if raw.get("request").is_some() {
+            if raw.get("expected").is_some() {
+                if !p.bezug.beispiel
+                    || raw
+                        != serde_json::from_str::<serde_json::Value>(include_str!(
+                            "../beispiele/uebergabe.json"
+                        ))
+                        .unwrap()
+                {
+                    return Err("Nur das P27-Beispiel darf eine Testhülle verwenden.".into());
+                }
+            } else if serde_json::from_slice::<crate::fach::Quelle>(&b)
+                .map_err(|e| e.to_string())?
+                != q
+            {
+                return Err("Das Paket entspricht nicht dem aktuellen Quellstand.".into());
+            }
+            &raw["request"]
+        } else {
+            &raw
+        };
+        if r != &serde_json::to_value(&q.request).unwrap() {
+            return Err("Auftrag weicht vom aktuellen PLAN-/STRUCT-Paket ab.".into());
+        }
+        let stand = Stand {
+            markierung: Some(q.plan.member_id.clone()),
+            fach: Fach::neu(q),
+            ..Default::default()
+        };
+        pruefen(p, &stand)?;
+        return Ok(stand);
+    }
+    if raw.pointer("/entwurf/fach/teilung").is_some() {
+        return Err(
+            "Früherer Teilungsversuch ohne Trägerbezug. Bitte den Fachauftrag neu öffnen.".into(),
+        );
     }
     let data: Datei = serde_json::from_slice(&b)
         .map_err(|_| format!("Kein gültiger {}-Entwurf.", profil::NAME))?;
@@ -114,7 +152,8 @@ mod tests {
             markierung: Some("UZ-04".into()),
             ..Default::default()
         };
-        s.fach = s.fach.vorschlag();
+        s.fach = Fach::beispiel();
+        s.fach.feld.as_mut().unwrap().anwenden().unwrap();
         speichern(&file, &p, &s).unwrap();
         assert_eq!(lesen(&file, &p).unwrap(), s);
         assert!(speichern(&file, &p, &Stand::default()).is_err());
@@ -125,4 +164,38 @@ mod tests {
         assert!(lesen(&file, &p).is_err());
         fs::remove_file(file).unwrap()
     }
+}
+
+pub fn rueckgabe(ordner: &Path, p: &Plan, s: &Stand) -> Result<std::path::PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    pruefen(p, s)?;
+    let feld = s.fach.feld.as_ref().ok_or("Kein Feld ausgewählt.")?;
+    let result = feld.auszug()?;
+    let key = Sha256::digest(feld.quelle.request.operation_id.as_bytes());
+    let path = ordner.join(format!("rebar-{key:x}.json"));
+    let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;
+    match fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+    {
+        Ok(mut f) => f
+            .write_all(&bytes)
+            .and_then(|_| f.sync_all())
+            .map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let mut existing = Vec::new();
+    fs::File::open(&path)
+        .map_err(|e| e.to_string())?
+        .take(bytes.len() as u64 + 1)
+        .read_to_end(&mut existing)
+        .map_err(|e| e.to_string())?;
+    if existing != bytes {
+        return Err(
+            "Andere Rückgabe zur gleichen Vorgangskennung. Neuen PLAN-Auftrag anfordern.".into(),
+        );
+    }
+    Ok(path)
 }

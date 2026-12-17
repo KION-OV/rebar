@@ -8,9 +8,9 @@ Je Ebene zeigt die Fachansicht „Bauteilbezug für die Detailplanung“. Grundl
 
 Der Arbeitsentwurf im Format `kionov.fach/1` enthält Modul, Projekt, Revision, Prüfwert und Bearbeitungszustand. Ein anderer Quellstand wird beim Laden abgewiesen. Speichern verwendet einen neuen Namen und prüft das Ergebnis durch Wiederlesen. Die Quelle bleibt unverändert. Zwischenstände sind lokal. Eine Serververbindung ist nicht erforderlich.
 
-## Vorgeschlagene Übergabe
+## Übergabe und Testdaten
 
-Die beiden eingecheckten JSON-Dateien enthalten ein synthetisches Modell und die erwartete Übergabe für dieses Modul. Sie sind Entwicklungsbeispiele und keine direkt in PLAN zu öffnenden Projektdateien.
+Die folgenden beiden JSON-Dateien enthalten ein synthetisches Modell und die erwartete Übergabe für dieses Modul. Sie sind Entwicklungsbeispiele und keine direkt in PLAN zu öffnenden Projektdateien.
 
 - [Synthetischer Quellstand P27](../beispiele/PLAN-P27.json)
 - [Auftrag und erwartetes Ergebnis](../beispiele/uebergabe.json)
@@ -42,3 +42,15 @@ Bewehrungsansicht, markierte Kollisionen und Positionsverweise je Betonbauteil.
 5. Nur eine berechtigte Person entscheidet über die Weitergabe. Das Ergebnis muss erneut gegen den Ausgangsstand geprüft werden. Einen identischen Auftrag höchstens einmal anwenden.
 
 Der aktuelle Astra-Bereich verwendet lokale Regeln aus [fach.rs](../src/fach.rs). Modellzugriff, KI-Dienst, Werkzeugberechtigungen und sicherer Rückkanal sind getrennte Entwicklungsaufgaben.
+
+## Lokaler Ablauf für REBAR-01 bis REBAR-04
+
+[Vertrag](Koordination.md) und [Schema](plan-handoff-v1.schema.json) regeln Auftrag und Rückgabe. Der Zwischenstand verwendet zusätzlich ein **modulinternes Begleitformat** wie [Feld.json](../beispiele/Feld.json). Für eine echte Datei Haus.kplan wird Haus.rebar.json im selben Ordner erwartet. Die produktive Bereitstellung durch PLAN und STRUCT steht aus. Die eingetragenen Rechte und Freigaben müssen aus einer vertrauenswürdigen Übergabe stammen. REBAR hat keinen Zugriff auf eine zentrale Rechte- oder Signaturprüfung.
+
+- Die JSON-Datei enthält fixtureOnly, request, plan und structure. Das Beispiel lässt sich über den ursprünglichen P27-Auftrag oder das Paket öffnen. Bei echten Daten gilt fixtureOnly=false. Der unveränderte request kann separat geöffnet werden. Fokuskennungen müssen im Modell auflösbar sein. D-17 bleibt im Beispiel reiner Kontext. Eine Öffnungsprüfung ist nicht enthalten.
+- plan liefert canDraft, release, modelId, snapshotHash, memberId, objectVersion und für echte Quellen zusätzlich revisionDigest aus der internen Format-2-Revision. Die Revision im Auftrag entspricht der ursprünglichen Revision im Buch. Die Anwendung vergleicht die Endpunkte der horizontalen Achse mit der zugeordneten PLAN-Linie. Die 3D-Achse, Querschnitt und Deckungen müssen explizit vorliegen. Eine Linie für sich genügt nicht.
+- axisMm enthält Anfang und Ende in lokalen XYZ-Koordinaten. sectionMm enthält Breite und Höhe. coverMm bezeichnet die Deckung zur Bügelaußenseite links, rechts, oben, unten, am Anfang und Ende. structure.axisM und sectionM werden zum Vergleich genau einmal von Metern in Millimeter umgerechnet. Nur resultType=designResult mit status=released und Freigabereferenz erlaubt eine Rückgabe. Andere Ergebnisarten und fehlende Freigaben erlauben die lokale Detailbearbeitung.
+- initial ist die Ausgangslage einschließlich der Form der gesperrten Auflagerbügel. proposal ist die Vorgabe. Beide verwenden ganzzahlige Millimeter, außer spacing mit explizitem mm oder cm. maximum unterscheidet Höchstabstand und exakten Schritt. locks sind feste Innenachsen. Die Teilung beginnt je Fixpunkt neu. Bei Höchstabstand unterscheiden sich die ganzzahligen Schritte höchstens um einen Millimeter je Teilbereich.
+- Geschlossene Rechteckbügel werden durch ihre Achskurve mit Biegeachsenradius beschrieben. longitudinalMm enthält Kennung, Querlage ab links, Tiefe ab oben und Durchmesser für durchgehende Längsstäbe. Die geometrische Prüfung vergleicht den Abstand zur Bügelachse mit der Summe der Radien. Haken sind beschreibend. Bei offenem Radius sind die Ecken schematisch. Es gibt keine Fertigungslänge, Normprüfung oder Bemessung.
+- Beim Laden, Übernehmen, Speichern und vor der Rückgabe werden echte Quellen erneut gelesen. Ein geänderter Stand verlangt eine neue Zuordnung. Der lokale Fachentwurf enthält Eingabe, Entwurf und letzten übernommenen Vorgänger. Frühere reine Teilungsversuche haben keinen ausreichenden Quellenbezug und werden mit Hinweis abgewiesen.
+- Der Auszug gruppiert Feld und Auflager getrennt nach Bereich und Form. Die Achse bestimmt zusammen mit Modell, Bauteil, Marke und Bereich die Kennung. Jede Position referenziert Objektversion, PLAN- und STRUCT-Stand und Auftrag. Die Rückgabe enthält die Ausgangslage zur Rücknahme. Im gewählten Ordner ist der Dateiname aus der Vorgangskennung abgeleitet. Identische Daten bleiben unverändert, andere Inhalte mit gleicher Kennung werden abgewiesen. Die ordnerübergreifende Eindeutigkeit und Rücknahme nach Import sind Aufgaben des Empfängers. Ein lokaler Widerruf ändert keine bereits gespeicherte Datei.

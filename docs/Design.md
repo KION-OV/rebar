@@ -8,7 +8,13 @@ Für die lokale Galerie nach dem Klonen [Design.html](Design.html) im Browser ö
 
 Diese Bilder stammen aus dem Windows-Build. Die Größen bezeichnen logische Fenstermaße. Je nach Skalierung des Bildschirms hat die PNG-Datei mehr Pixel.
 
-### Arbeitsplatz
+### Verlegung an UZ-04
+
+![Vorschau der Bügelverteilung im Testprojekt P27](Verlegung.png)
+
+### Frühere Ansichten des Teilungsversuchs
+
+#### Arbeitsplatz
 
 Fenster mit Projekt, Fachinhalt, Auswahl und Astra.
 

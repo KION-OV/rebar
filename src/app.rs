@@ -41,6 +41,7 @@ enum Datei {
     Plan,
     Entwurf,
     Speichern,
+    Rueckgabe,
 }
 #[derive(Clone)]
 enum Aktion {
@@ -67,6 +68,7 @@ struct Suche {
 }
 pub struct App {
     ui: Workspace,
+    feldansicht: crate::verlegung::Ansicht,
     menu: Menu,
     grat: bool,
     schmal: bool,
@@ -124,8 +126,10 @@ impl App {
             Seite::Modell
         };
         let wahl = startziel(&p);
+        let stand = Self::anfang(&p);
         Self {
             ui: Workspace::new(c),
+            feldansicht: Default::default(),
             menu,
             grat,
             seite,
@@ -133,8 +137,8 @@ impl App {
             details: false,
             schmal: false,
             plan: p,
-            stand: Stand::default(),
-            gesichert: Stand::default(),
+            stand: stand.clone(),
+            gesichert: stand,
             wahl,
             historie: Vec::new(),
             wieder: Vec::new(),
@@ -148,6 +152,13 @@ impl App {
             capture,
             frame: 0,
         }
+    }
+    fn anfang(p: &Plan) -> Stand {
+        let mut stand = Stand::default();
+        if p.bezug.beispiel {
+            stand.fach = fach::Fach::beispiel()
+        }
+        stand
     }
     fn offen(&self) -> bool {
         self.stand != self.gesichert
@@ -185,6 +196,9 @@ impl App {
         if let Some(s) = s {
             let vorher = std::mem::replace(&mut self.stand, s.vorher);
             let name = s.titel;
+            if name.starts_with("Astra") {
+                self.feldansicht.zeige_entwurf();
+            }
             self.melden(
                 format!(
                     "{} · {name}",
@@ -208,25 +222,33 @@ impl App {
         }
     }
     fn empfehlung(&self) -> String {
-        if self.plan.bezug.beispiel {
-            self.stand.fach.empfehlung()
-        } else {
-            fach::pruefe(&self.plan)
-        }
+        self.stand
+            .fach
+            .feld
+            .as_ref()
+            .map(|f| f.empfehlung())
+            .unwrap_or_else(|| fach::pruefe(&self.plan))
     }
     fn astra(&mut self) {
         let alt = self.stand.clone();
         let text = self.empfehlung();
-        if self.plan.bezug.beispiel {
-            self.stand.fach = alt.fach.vorschlag();
+        if let Err(e) = self.stand.fach.aktuell(&self.plan) {
+            self.melden(e, true);
+            return;
+        }
+        if let Some(f) = &mut self.stand.fach.feld {
+            if let Err(e) = f.anwenden() {
+                self.melden(e, true);
+                return;
+            }
+            self.stand.markierung = Some(f.quelle.plan.member_id.clone());
+            self.feldansicht.zeige_entwurf();
+        } else {
+            self.stand.markierung = self.wahl.clone()
         }
         self.stand.vorschlag = Some(text);
-        self.stand.markierung = self.wahl.clone();
-        self.merke(alt, "Astra · Prüfvorschlag");
-        self.melden(
-            "Lokaler Vorschlag im Entwurf. Keine Freigabe oder Übertragung.",
-            false,
-        );
+        self.merke(alt, "Astra · lokaler Entwurf");
+        self.melden("Lokal übernommen. Keine Freigabe oder Übertragung.", false)
     }
     fn neuer_stand(&mut self, p: Plan) {
         let seite = if p.bezug.beispiel {
@@ -236,7 +258,8 @@ impl App {
         };
         self.wahl = startziel(&p);
         self.plan = p;
-        self.stand = Stand::default();
+        self.stand = Self::anfang(&self.plan);
+        self.feldansicht = Default::default();
         self.gesichert = self.stand.clone();
         self.historie.clear();
         self.wieder.clear();
@@ -250,7 +273,7 @@ impl App {
             self.melden("Bitte den laufenden Import beenden oder abbrechen.", true);
             return;
         }
-        if self.offen() && !matches!(aktion, Aktion::Oeffnen(Datei::Speichern)) {
+        if self.offen() && !matches!(aktion, Aktion::Oeffnen(Datei::Speichern | Datei::Rueckgabe)) {
             self.bestaetigung = Some(aktion);
             return;
         }
@@ -279,6 +302,7 @@ impl App {
                 {
                     let picker = rfd::FileDialog::new();
                     let pfad = match art {
+                        Datei::Rueckgabe => picker.pick_folder(),
                         Datei::Plan => picker.add_filter("KIONOV.plan", &["kplan"]).pick_file(),
                         Datei::Entwurf => picker.add_filter("Fachentwurf", &["json"]).pick_file(),
                         Datei::Speichern => picker
@@ -299,6 +323,13 @@ impl App {
     }
     fn datei(&mut self, art: Datei, path: &Path, c: &Context) {
         match art {
+            Datei::Rueckgabe => match entwurf::rueckgabe(path, &self.plan, &self.stand) {
+                Ok(path) => self.melden(
+                    format!("Prüfentwurf lokal gespeichert · {}", path.display()),
+                    false,
+                ),
+                Err(e) => self.melden(e, true),
+            },
             Datei::Speichern => match entwurf::speichern(path, &self.plan, &self.stand) {
                 Ok(_) => {
                     self.gesichert = self.stand.clone();
@@ -308,6 +339,7 @@ impl App {
             },
             Datei::Entwurf => match entwurf::lesen(path, &self.plan) {
                 Ok(s) => {
+                    self.feldansicht = Default::default();
                     self.stand = s.clone();
                     self.gesichert = s;
                     self.historie.clear();
@@ -401,6 +433,15 @@ impl App {
                 Seite::Modell,
                 Some(i),
             ));
+        }
+        if let Some(f) = &self.stand.fach.feld {
+            let name = format!(
+                "{} · {} · Bügelverteilung",
+                f.quelle.structure.mark, f.quelle.plan.member_id
+            );
+            if name.to_lowercase().contains(&q) {
+                v.push((name, Seite::Arbeit, None))
+            }
         }
         for (titel, z) in [
             (BEREICH, Seite::Arbeit),
@@ -545,7 +586,10 @@ impl App {
                         ui.menu_button("Öffnen", |ui| {
                             for (s, a) in [
                                 ("PLAN-Datei …", Aktion::Oeffnen(Datei::Plan)),
-                                ("Fachentwurf …", Aktion::Oeffnen(Datei::Entwurf)),
+                                (
+                                    "Auftrag oder Fachentwurf …",
+                                    Aktion::Oeffnen(Datei::Entwurf),
+                                ),
                                 ("Campus Lindenhof · Beispiel", Aktion::Beispiel),
                             ] {
                                 if ui.button(s).clicked() {
@@ -592,7 +636,7 @@ impl App {
                     let p = &self.plan;
                     let status = if self.offen() {
                         "Ungesicherter Entwurf"
-                    } else if self.gesichert != Stand::default() {
+                    } else if self.gesichert != Self::anfang(p) {
                         "Lokal gesichert"
                     } else {
                         "Unverändert"
@@ -727,14 +771,32 @@ impl App {
     fn seitenleiste(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("AUSWAHL").font(sem(11.5)).color(SUB));
-        let demo = self.plan.bezug.beispiel && self.seite == Seite::Arbeit;
-        if demo {
-            ui.label(title(OBJEKT, 19.));
+        let feld_aktiv = self.stand.fach.feld.is_some() && self.seite == Seite::Arbeit;
+        if feld_aktiv {
+            let f = self.stand.fach.feld.as_ref().unwrap();
+            let q = &f.quelle;
+            ui.label(title(&format!("Bügel {}", q.structure.mark), 19.));
             ui.label(txt(QUELLE));
-            ui.add_space(6.);
-            for (name, value) in self.stand.fach.fakten() {
-                textzeile(ui, name, &value);
-            }
+            textzeile(ui, "Bezug", &q.plan.member_id);
+            textzeile(ui, "STRUCT", &q.structure.design_revision);
+            textzeile(
+                ui,
+                "Vorgabe",
+                if f.freigegeben() {
+                    if q.fixture_only {
+                        "Testfreigabe"
+                    } else {
+                        "Freigabe referenziert"
+                    }
+                } else {
+                    "Freigabe offen"
+                },
+            );
+            textzeile(
+                ui,
+                "Feld",
+                &format!("{}–{} mm", f.eingabe.start, f.eingabe.end),
+            );
         } else if let Some(v) = self.auswahl() {
             ui.label(title(&v.art, 20.));
             ui.label(txt(&v.token));
@@ -791,7 +853,7 @@ impl App {
             ui.label(title("Astra", 19.));
             ui.label(txt("Lokale Vorschau"));
         });
-        let frage = if demo {
+        let frage = if feld_aktiv {
             AUFTRAG
         } else {
             "Welche Daten aus PLAN kann ich hier verwenden?"
@@ -804,7 +866,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.label(bold(frage, 13.));
             });
-        let hint = if demo {
+        let hint = if feld_aktiv {
             self.empfehlung()
         } else {
             fach::pruefe(&self.plan)
@@ -814,7 +876,7 @@ impl App {
         ui.add_space(4.);
         if primary(
             ui,
-            if demo {
+            if feld_aktiv {
                 AKTION
             } else {
                 "Prüfhinweis vormerken"
@@ -822,7 +884,7 @@ impl App {
         )
         .clicked()
         {
-            if demo || !self.plan.bezug.beispiel {
+            if feld_aktiv {
                 self.astra()
             } else {
                 let alt = self.stand.clone();
@@ -913,9 +975,11 @@ impl App {
         card().show(ui,|ui|{
             ui.set_width(ui.available_width());
             match seite{
-                Seite::Arbeit if self.plan.bezug.beispiel=>{
+                Seite::Arbeit if self.stand.fach.feld.is_some()=>{
                     let alt=self.stand.clone();
-                    self.stand.fach.zeigen(ui,&self.plan);
+                    if self.feldansicht.zeigen(ui,self.stand.fach.feld.as_mut().unwrap()){
+                        self.anfordern(Aktion::Oeffnen(Datei::Rueckgabe),c)
+                    }
                     if self.stand!=alt{
                         self.stand.vorschlag=None;
                         if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Fachwerte")&&self.gesichert!=alt){
@@ -925,6 +989,7 @@ impl App {
                     ui.add_space(6.);ui.label(txt(GRENZE));
                 }
                 Seite::Arbeit=>{
+                    if ui.button("PLAN-/STRUCT-Auftrag öffnen …").clicked(){self.anfordern(Aktion::Oeffnen(Datei::Entwurf),c)}
                     band(ui,"Daten aus dem geöffneten PLAN-Modell");
                     werte(ui,&[("Geschosse",self.plan.ebenen.len().to_string()),("Zeichenobjekte",self.plan.teile.len().to_string()),("Wände",self.plan.anzahl("Wand").to_string()),("Fenster",self.plan.anzahl("Fenster").to_string())]);
                     self.auswertung(ui);
@@ -1100,6 +1165,7 @@ impl App {
             let response = Modal::new(Id::new("pfad")).show(c, |ui| {
                 ui.set_width(460.);
                 ui.label(match art {
+                    Datei::Rueckgabe => "Zielordner für den PLAN-Prüfentwurf",
                     Datei::Plan => "Pfad zur .kplan-Datei",
                     Datei::Entwurf => "Pfad zur Entwurfsdatei",
                     Datei::Speichern => "Neuer Dateiname (.json)",

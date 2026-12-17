@@ -1,179 +1,572 @@
-//! Geometrische Bügelteilung zwischen zwei gesetzten Endachsen. Alle Längen in mm.
-use crate::{anzeige::*, design::*, plan::Plan};
-use eframe::egui::*;
+//! Rechteckträger. Lokale Achsen und alle Maße außer dem Eingabetext in mm.
+use crate::plan::Plan;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+type Ergebnis<T> = Result<T, String>;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Auftrag {
+    pub schema_version: String,
+    pub source: String,
+    pub app_id: String,
+    pub project_id: String,
+    pub model_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub scope: String,
+    pub focus: Vec<String>,
+    pub tool: String,
+    pub operation_id: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Traeger {
+    pub model_id: String,
+    pub snapshot_hash: String,
+    pub revision_digest: Option<String>,
+    pub can_draft: bool,
+    pub member_id: String,
+    pub object_version: String,
+    pub release: String,
+    pub axis_mm: [[i32; 3]; 2],
+    pub section_mm: [i32; 2],
+    pub cover_mm: [i32; 6],
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Vorgabe {
+    pub start: i32,
+    pub end: i32,
+    pub spacing: String,
+    pub maximum: bool,
+    pub diameter: i32,
+    pub radius: Option<i32>,
+    pub hook: Option<String>,
+    pub steel: String,
+    pub shift: i32,
+    pub locks: Vec<i32>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Bemessung {
+    pub member_id: String,
+    pub model_id: String,
+    pub revision_id: String,
+    pub snapshot_hash: String,
+    pub design_revision: String,
+    pub result_type: String,
+    pub status: String,
+    pub axis_m: [[f64; 3]; 2],
+    pub section_m: [f64; 2],
+    pub release: Option<String>,
+    pub mark: String,
+    pub longitudinal_mm: Vec<(String, i32, i32, i32)>,
+    pub supports_mm: Vec<i32>,
+    pub initial: Vorgabe,
+    pub proposal: Vorgabe,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Quelle {
+    pub fixture_only: bool,
+    pub request: Auftrag,
+    pub plan: Traeger,
+    pub structure: Bemessung,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Feld {
+    pub quelle: Quelle,
+    pub entwurf: Vorgabe,
+    pub eingabe: Vorgabe,
+    pub vorher: Option<Vorgabe>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Fach {
-    abstand: u32,
-    laenge: u32,
-    teilung: u32,
+    pub feld: Option<Feld>,
 }
-impl Default for Fach {
-    fn default() -> Self {
-        Self {
-            abstand: 150,
-            laenge: 3600,
-            teilung: 20,
-        }
-    }
-}
+
 impl Fach {
-    fn soll(&self) -> u32 {
-        self.laenge.div_ceil(self.abstand)
+    pub fn beispiel() -> Self {
+        let q = serde_json::from_str(include_str!("../beispiele/Feld.json")).expect("Testträger");
+        Self::neu(q)
     }
-    fn ist(&self) -> f64 {
-        self.laenge as f64 / self.teilung as f64
-    }
-    fn achse(&self, i: u32) -> f64 {
-        self.laenge as f64 * i as f64 / self.teilung as f64
-    }
-    pub fn gueltig(&self) -> bool {
-        (60..=400).contains(&self.abstand)
-            && (600..=9000).contains(&self.laenge)
-            && (1..=150).contains(&self.teilung)
-    }
-    pub fn vorschlag(&self) -> Self {
+    pub fn neu(q: Quelle) -> Self {
         Self {
-            teilung: self.soll(),
-            ..self.clone()
+            feld: Some(Feld {
+                entwurf: q.structure.initial.clone(),
+                eingabe: q.structure.proposal.clone(),
+                quelle: q,
+                vorher: None,
+            }),
         }
+    }
+    pub fn pruefen(&self, p: &Plan) -> Ergebnis<()> {
+        if let Some(f) = &self.feld {
+            f.quelle.pruefen(p)?;
+            if p.bezug.beispiel
+                && self.feld.as_ref().map(|x| &x.quelle)
+                    != Self::beispiel().feld.as_ref().map(|x| &x.quelle)
+            {
+                return Err("Testquelle weicht von P27 ab.".into());
+            }
+            f.layout(&f.entwurf)?;
+            if let Some(v) = &f.vorher {
+                f.layout(v)?;
+            }
+            f.layout(&f.quelle.structure.initial)?;
+        }
+        Ok(())
+    }
+}
+impl Quelle {
+    pub fn laenge(&self) -> i32 {
+        let [a, b] = self.plan.axis_mm;
+        (b[0] as f64 - a[0] as f64)
+            .hypot(b[1] as f64 - a[1] as f64)
+            .round() as i32
+    }
+    fn pruefen(&self, p: &Plan) -> Ergebnis<()> {
+        let (r, t, s) = (&self.request, &self.plan, &self.structure);
+        let hash = t.snapshot_hash.clone();
+        if r.focus.len() > 4096
+            || self.fixture_only != p.bezug.beispiel
+            || r.schema_version != "kionov.plan-handoff/1"
+            || r.source != "KIONOV.plan"
+            || r.app_id != "rebar"
+            || r.scope != "selectionWithContext"
+            || r.tool != "layoutLinks"
+            || r.project_id != p.bezug.projekt_id
+            || r.revision_id != p.revision_id
+            || r.model_id != t.model_id
+            || !t.can_draft
+            || (if self.fixture_only {
+                hash != p.bezug.digest
+            } else {
+                t.revision_digest.as_ref() != Some(&p.bezug.digest)
+            })
+            || r.snapshot_hash != hash
+            || !hash.starts_with("sha256:")
+            || hash.len() != 71
+            || !hash[7..]
+                .bytes()
+                .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+            || r.focus.iter().collect::<BTreeSet<_>>().len() != r.focus.len()
+            || !r.focus.contains(&t.member_id)
+            || r.focus
+                .iter()
+                .any(|id| id.trim().is_empty() || (!self.fixture_only && p.index(id).is_none()))
+        {
+            return Err("Auftrag, Auswahl oder PLAN-Stand stimmen nicht überein.".into());
+        }
+        if [
+            &r.project_id,
+            &r.revision_id,
+            &r.model_id,
+            &r.operation_id,
+            &t.object_version,
+            &t.release,
+            &s.mark,
+            &s.design_revision,
+        ]
+        .iter()
+        .any(|x| x.trim().is_empty() || x.len() > 200)
+            || s.model_id != r.model_id
+            || s.member_id != t.member_id
+            || s.revision_id != r.revision_id
+            || s.snapshot_hash != hash
+        {
+            return Err(
+                "PLAN- oder STRUCT-Freigabereferenz fehlt oder gehört zu einem anderen Stand."
+                    .into(),
+            );
+        }
+        let obj = &p.teile[p.index(&t.member_id).ok_or("Träger fehlt im Modell.")?];
+        let [a, b] = t.axis_mm;
+        let mm = |m: f64| m * 1000.;
+        let achse = s.axis_m.map(|punkt| punkt.map(mm));
+        let schnitt = s.section_m.map(mm);
+        if achse
+            .iter()
+            .flatten()
+            .chain(&schnitt)
+            .zip(t.axis_mm.iter().flatten().chain(&t.section_mm))
+            .any(|(m, n)| !m.is_finite() || (*m - *n as f64).abs() > 1e-6)
+        {
+            return Err(
+                "STRUCT-Achse oder Querschnitt weicht nach Umrechnung von m in mm von PLAN ab."
+                    .into(),
+            );
+        }
+        let [w, h] = t.section_mm;
+        if !matches!(obj.art.as_str(), "Träger" | "Linie")
+            || a[2] != b[2]
+            || !(1..=100_000).contains(&self.laenge())
+            || [
+                (a[0], obj.a.x),
+                (a[1], obj.a.y),
+                (b[0], obj.b.x),
+                (b[1], obj.b.y),
+            ]
+            .iter()
+            .any(|(x, m)| (*x as f64 - m * 1000.).abs() > 0.50001)
+            || (obj.laenge() * 1000. - self.laenge() as f64).abs() > 0.50001
+            || (obj.art == "Träger"
+                && ((obj.dicke * 1000. - w as f64).abs() > 0.5
+                    || (obj.hoehe * 1000. - h as f64).abs() > 0.5))
+            || ![w, h].iter().all(|x| (1..=10000).contains(x))
+            || t.cover_mm.iter().any(|x| !(0..=10000).contains(x))
+        {
+            return Err("Lokale Trägerachse, Rechteckquerschnitt oder Deckung prüfen.".into());
+        }
+        let mut ids = BTreeSet::new();
+        if s.longitudinal_mm.is_empty()
+            || s.longitudinal_mm.len() > 64
+            || s.longitudinal_mm.iter().any(|(id, x, y, d)| {
+                id.trim().is_empty()
+                    || id.len() > 80
+                    || !ids.insert(id)
+                    || !(1..=100).contains(d)
+                    || !(0..=w).contains(x)
+                    || !(0..=h).contains(y)
+                    || 2 * (*x).min(w - x) < *d
+                    || 2 * (*y).min(h - y) < *d
+            })
+            || s.supports_mm.len() > 256
+            || s.supports_mm.iter().collect::<BTreeSet<_>>().len() != s.supports_mm.len()
+        {
+            return Err(
+                "Längsstäbe oder Auflagerpositionen fehlen, sind doppelt oder ungültig.".into(),
+            );
+        }
+        Ok(())
+    }
+}
+impl Vorgabe {
+    fn schritt(&self) -> Ergebnis<i32> {
+        let text = self.spacing.trim();
+        let (n, faktor) = if let Some(n) = text.strip_suffix("mm") {
+            (n, 1)
+        } else if let Some(n) = text.strip_suffix("cm") {
+            (n, 10)
+        } else {
+            return Err("Abstand mit Einheit eingeben, etwa 150 mm oder 15 cm.".into());
+        };
+        n.trim()
+            .parse::<i32>()
+            .ok()
+            .and_then(|v| v.checked_mul(faktor))
+            .filter(|n| (1..=100000).contains(n))
+            .ok_or_else(|| "Positiven ganzzahligen Abstand mit Einheit angeben.".into())
+    }
+    pub fn form(&self) -> String {
+        let bytes =
+            serde_json::to_vec(&(self.diameter, self.radius, &self.hook, &self.steel)).unwrap();
+        format!("{:x}", Sha256::digest(bytes))
+    }
+}
+#[derive(Debug)]
+pub struct Layout {
+    pub achsen: Vec<i32>,
+    pub rechteck: [f32; 4],
+    pub konflikte: Vec<String>,
+}
+impl Feld {
+    pub fn layout(&self, v: &Vorgabe) -> Ergebnis<Layout> {
+        let q = &self.quelle;
+        let [w, h] = q.plan.section_mm;
+        let [l, r, o, u, a, b] = q.plan.cover_mm;
+        let d = v.diameter;
+        if !(1..=100).contains(&d)
+            || !(-10000..=10000).contains(&v.shift)
+            || v.steel.trim().is_empty()
+            || v.steel.len() > 80
+            || v.hook.as_ref().is_some_and(|s| s.len() > 120)
+        {
+            return Err("Durchmesser, Verschiebung, Stahl oder Hakenangabe prüfen.".into());
+        }
+        let grenze = q.laenge() - b - (d + 1) / 2;
+        if v.end > grenze {
+            return Err(format!("Endachse {} mm liegt außerhalb des zulässigen Bereichs bis {grenze} mm am Trägerende {} mm.",v.end,q.laenge()));
+        }
+        if v.start < a + (d + 1) / 2 || v.start >= v.end {
+            return Err("Startachse oder Reihenfolge der Endachsen prüfen.".into());
+        }
+        let schritt = v.schritt()?;
+        let mut fix = BTreeSet::from([v.start, v.end]);
+        for &x in &v.locks {
+            if x <= v.start || x >= v.end || !fix.insert(x) {
+                return Err(format!(
+                    "Fixierung bei {x} mm liegt außerhalb des Feldinneren oder ist doppelt."
+                ));
+            }
+        }
+        let mut achsen = vec![v.start];
+        for &ende in fix.iter().skip(1) {
+            let start = *achsen.last().unwrap();
+            let span = ende - start;
+            let rest = span % schritt;
+            if !v.maximum && rest != 0 {
+                return Err(format!("{rest} mm Rest bis zur Endachse {ende} mm. Endmaß korrigieren oder ausdrücklich einen Höchstabstand wählen."));
+            }
+            let n = (span + schritt - 1) / schritt;
+            if achsen.len() + n as usize > 2000 {
+                return Err("Mehr als 2.000 Bügel im Feld.".into());
+            }
+            achsen.extend((1..=n).map(|i| start + (i as i64 * span as i64 / n as i64) as i32));
+        }
+        if achsen.windows(2).any(|p| p[1] - p[0] < d) {
+            return Err("Bügel im Feld überschneiden sich.".into());
+        }
+        let alt = &q.structure.initial;
+        let ad = alt.diameter;
+        if !(1..=100).contains(&ad) {
+            return Err("Auflagerdurchmesser prüfen.".into());
+        }
+        let mut lager = q.structure.supports_mm.clone();
+        lager.sort();
+        if lager
+            .windows(2)
+            .any(|x| x[1] as i64 - (x[0] as i64) < ad as i64)
+            || lager.iter().any(|&x| {
+                x < a + (ad + 1) / 2
+                    || x > q.laenge() - b - (ad + 1) / 2
+                    || (x > v.start - (ad + d + 1) / 2 && x < v.end + (ad + d + 1) / 2)
+            })
+        {
+            return Err(
+                "Der Bereich berührt gesperrte Auflagerbügel oder die Stirndeckung.".into(),
+            );
+        }
+        let half = d as f32 / 2.;
+        let [x0, y0, x1, y1] = [
+            (l + v.shift) as f32 + half,
+            o as f32 + half,
+            (w - r + v.shift) as f32 - half,
+            (h - u) as f32 - half,
+        ];
+        let radius = v.radius.unwrap_or(0) as f32;
+        if x1 <= x0
+            || y1 <= y0
+            || v.radius
+                .is_some_and(|n| n as f32 <= half || 2. * radius > (x1 - x0).min(y1 - y0))
+        {
+            return Err("Biegeachsenradius oder Querschnitt passt nicht zur Deckung.".into());
+        }
+        let mut konflikte = vec![];
+        if x0 < half || x1 + half > w as f32 {
+            konflikte.push(format!(
+                "{} · Bauteilgrenze überschritten",
+                q.structure.mark
+            ))
+        }
+        if v.shift != 0 {
+            konflikte.push(format!(
+                "{} · seitliche Deckung unterschritten",
+                q.structure.mark
+            ))
+        }
+        // Abstand zur Mittellinie des abgerundeten Rechtecks im Schnitt.
+        for (id, x, y, diam) in &q.structure.longitudinal_mm {
+            let dx = (x0 - *x as f32).max(*x as f32 - x1) + radius;
+            let dy = (y0 - *y as f32).max(*y as f32 - y1) + radius;
+            let dist = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
+            if dist.abs() < half + *diam as f32 / 2. {
+                konflikte.push(format!(
+                    "{} ↔ {id} · Kollision an allen {} Feldachsen",
+                    q.structure.mark,
+                    achsen.len()
+                ))
+            }
+        }
+        Ok(Layout {
+            achsen,
+            rechteck: [x0, y0, x1, y1],
+            konflikte,
+        })
     }
     pub fn empfehlung(&self) -> String {
-        let n = self.soll();
-        format!("Bei maximal {} mm zwischen den Achsen erhalte ich {n} gleich große Felder. Beide Endbügel zählen mit. Damit ergibt sich eine Stückzahl von {}.",self.abstand,n+1)
+        let v = &self.eingabe;
+        match self.layout(v){
+            Err(e)=>e,
+            Ok(z) if !z.konflikte.is_empty()=>z.konflikte.join("\n"),
+            Ok(z)=>format!("{} · {}–{} mm, {} {}. Mit beiden Randbügeln ergeben {} Abstände {} Bügel. {} Fixierungen und {} Auflagerbügel bleiben erhalten.",self.quelle.plan.member_id,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},v.spacing,z.achsen.len()-1,z.achsen.len(),v.locks.len(),self.quelle.structure.supports_mm.len())
+        }
     }
-    pub fn fakten(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("Bezug", "UZ-04".into()),
-            ("Endachsen", format!("0 / {} mm", self.laenge)),
-            ("Felder", self.teilung.to_string()),
-            ("Vorschlag", format!("{} Bügel", self.soll() + 1)),
-        ]
-    }
-    pub fn zeigen(&mut self, ui: &mut Ui, _: &Plan) {
-        let eng = self.teilung < self.soll();
-        werte(
-            ui,
-            &[
-                ("Achslänge", format!("{} mm", zahl(self.laenge as f64, 0))),
-                ("Teilung", format!("{} mm", zahl(self.ist(), 2))),
-                ("Im Entwurf", format!("{} Stück", self.teilung + 1)),
-                ("Ziel", format!("{} Stück", self.soll() + 1)),
-            ],
-        );
-        band(ui, "Ansicht UZ-04 · Bügelpositionen");
-        let (p, r, _) = flaeche(ui, flaechenhoehe(ui), false);
-        let x0 = r.left() + 24.;
-        let x1 = r.right() - 24.;
-        let s = (x1 - x0) / self.laenge as f32;
-        for (row, n, col, name) in [
-            (0, self.teilung, if eng { WARNUNG } else { NAVY }, "Entwurf"),
-            (1, self.soll(), TEAL, "Vorschlag"),
-        ] {
-            let h = r.height() * 0.22;
-            let y = r.top() + r.height() * (0.23 + row as f32 * 0.48);
-            let d = Rect::from_min_max(pos2(x0 - 8., y - h / 2.), pos2(x1 + 8., y + h / 2.));
-            p.rect_filled(d, 2, Color32::from_rgb(227, 234, 240));
-            p.rect_stroke(d, 2, Stroke::new(1_f32, SUB), StrokeKind::Inside);
-            for yy in [d.top() + 6., d.bottom() - 6.] {
-                p.line_segment(
-                    [pos2(d.left() + 4., yy), pos2(d.right() - 4., yy)],
-                    Stroke::new(1.7_f32, SUB),
-                );
-            }
-            for i in 0..=n {
-                let x = x0
-                    + if row == 0 {
-                        self.achse(i) as f32 * s
-                    } else {
-                        (x1 - x0) * i as f32 / n as f32
-                    };
-                p.line_segment(
-                    [pos2(x, d.top() + 2.), pos2(x, d.bottom() - 2.)],
-                    Stroke::new(2_f32, col),
-                );
-            }
-            p.text(
-                pos2(x0, d.top() - 5.),
-                Align2::LEFT_BOTTOM,
-                format!("{name} · {} Stück", n + 1),
-                sem(12.),
-                col,
-            );
-            p.text(
-                pos2(x1, d.top() - 5.),
-                Align2::RIGHT_BOTTOM,
-                format!("{} × {} mm", n, zahl(self.laenge as f64 / n as f64, 2)),
-                sem(12.),
-                col,
-            );
+    pub fn anwenden(&mut self) -> Ergebnis<()> {
+        let z = self.layout(&self.eingabe)?;
+        if !z.konflikte.is_empty() {
+            return Err(z.konflikte.join("\n"));
         }
-        let y = r.bottom() - 14.;
-        p.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1_f32, INK));
-        for x in [x0, x1] {
-            p.line_segment(
-                [pos2(x - 3., y + 4.), pos2(x + 3., y - 4.)],
-                Stroke::new(1_f32, INK),
-            );
+        if self.entwurf == self.eingabe {
+            return Err("Diese Vorgabe ist bereits übernommen.".into());
         }
-        let a = pos2((x0 + x1) / 2., y);
-        p.rect_filled(Rect::from_center_size(a, vec2(98., 18.)), 0, PAPER);
-        p.text(
-            a,
-            Align2::CENTER_CENTER,
-            format!("{} mm", self.laenge),
-            sem(12.),
-            INK,
-        );
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Achslänge");
-            ui.add(
-                DragValue::new(&mut self.laenge)
-                    .range(600..=9000)
-                    .speed(10)
-                    .suffix(" mm"),
-            );
-            ui.label("Vorgabe ≤");
-            ui.add(
-                DragValue::new(&mut self.abstand)
-                    .range(60..=400)
-                    .speed(5)
-                    .suffix(" mm"),
-            );
-            ui.label("Felder");
-            ui.add(DragValue::new(&mut self.teilung).range(1..=150));
-        });
-        if eng {
-            ui.colored_label(
-                WARNUNG,
-                "Der aktuelle Achsabstand überschreitet die Vorgabe im Beispiel.",
-            );
-        } else {
-            ui.colored_label(GUT, "Die Teilung hält den gewählten Höchstabstand ein.");
-        }
+        self.vorher = Some(std::mem::replace(&mut self.entwurf, self.eingabe.clone()));
+        Ok(())
     }
 }
 pub fn pruefe(p: &Plan) -> String {
-    format!("PLAN liefert {} Wände und {} Linien. Bauteilachsen, Deckung und Bewehrungsbedarf müssen vor einer Stahlliste mit der Fachplanung abgeglichen werden.",p.anzahl("Wand"),p.anzahl("Linie"))
+    format!("PLAN liefert {} Wände und {} Linien. Öffne den zugehörigen Fachauftrag mit PLAN-Achse, Deckung und STRUCT-Referenz.",p.anzahl("Wand"),p.anzahl("Linie"))
 }
+
+impl Fach {
+    pub fn aktuell(&self, p: &Plan) -> Ergebnis<()> {
+        self.pruefen(p)?;
+        if let (Some(f), Some(path)) = (&self.feld, &p.pfad) {
+            let neu = Plan::oeffnen(path, &std::sync::atomic::AtomicBool::new(false))?;
+            if neu.bezug != p.bezug || paket(p)? != f.quelle {
+                return Err(
+                    "PLAN oder Fachauftrag hat sich geändert. Modell und Vorgabe neu öffnen."
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+pub fn paket(p: &Plan) -> Ergebnis<Quelle> {
+    if p.bezug.beispiel {
+        return Ok(Fach::beispiel().feld.unwrap().quelle);
+    }
+    let datei = p
+        .pfad
+        .as_ref()
+        .ok_or("PLAN-Dateipfad fehlt.")?
+        .with_extension("rebar.json");
+    let file = std::fs::File::open(datei).map_err(|_| {
+        "Zugehöriges PLAN-/STRUCT-Paket (.rebar.json) fehlt. Modell und Freigabe bleiben offen."
+    })?;
+    use std::io::Read;
+    if file.metadata().map_err(|e| e.to_string())?.len() > 256 * 1024 {
+        return Err("Fachpaket größer als 256 KiB.".into());
+    }
+    serde_json::from_reader(file.take(256 * 1024 + 1)).map_err(|e| format!("Fachpaket prüfen. {e}"))
+}
+impl Feld {
+    pub fn id(&self, x: i32, lager: bool) -> String {
+        let q = &self.quelle;
+        format!(
+            "{}/{}/{}/{}{}",
+            q.request.model_id,
+            q.plan.member_id,
+            q.structure.mark,
+            if lager { "A" } else { "F" },
+            x
+        )
+    }
+    pub fn form_id(&self, v: &Vorgabe, z: &Layout) -> String {
+        let [a, b, c, d] = z.rechteck;
+        format!("{}-{}x{}", v.form(), c - a, d - b)
+    }
+    pub fn freigegeben(&self) -> bool {
+        let s = &self.quelle.structure;
+        s.result_type == "designResult"
+            && s.status == "released"
+            && s.release.as_ref().is_some_and(|x| !x.trim().is_empty())
+    }
+    pub fn auszug(&self) -> Ergebnis<serde_json::Value> {
+        use serde_json::json;
+        if !self.freigegeben() {
+            return Err(
+                "Kein freigegebenes STRUCT-Bemessungsergebnis. Nur lokaler Detailentwurf.".into(),
+            );
+        }
+        let q = &self.quelle;
+        let r = &q.request;
+        let s = &q.structure;
+        let v = &self.entwurf;
+        if v != &self.eingabe {
+            return Err("Erst die korrigierte Vorschau übernehmen oder verwerfen.".into());
+        }
+        let z = self.layout(v)?;
+        if !z.konflikte.is_empty() {
+            return Err(z.konflikte.join("\n"));
+        }
+        let alt = self.layout(&s.initial)?;
+        if !s.supports_mm.is_empty() && !alt.konflikte.is_empty() {
+            return Err("Auflagergeometrie prüfen.".into());
+        }
+        let mut bars = vec![];
+        let mut rows = vec![];
+        for (lager, achsen, form, layout) in [
+            (false, &z.achsen, v, &z),
+            (true, &s.supports_mm, &s.initial, &alt),
+        ] {
+            if achsen.is_empty() {
+                continue;
+            }
+            let shape = self.form_id(form, layout);
+            let mut ids = vec![];
+            for &x in achsen {
+                let id = self.id(x, lager);
+                bars.push(json!({"guid":id,"axisMm":x,"shapeId":shape,"memberId":q.plan.member_id,"objectVersion":q.plan.object_version,"revision":r.revision_id,"snapshotHash":r.snapshot_hash,"designRevision":s.design_revision,"sourceDistribution":r.operation_id,"locked":lager||form.locks.contains(&x)||x==form.start||x==form.end}));
+                ids.push(id)
+            }
+            rows.push(json!({"mark":s.mark,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":null}))
+        }
+        Ok(
+            json!({"request":r,"result":{"type":"rebar.layoutDraft","baseRevision":r.revision_id,"undoRef":r.operation_id,"automaticApproval":false,"automaticPublication":false,
+          "payload":{"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"bars":bars,"schedule":rows,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}}}),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn beide_endbuegel() {
-        let mut f = Fach::default();
-        assert_eq!(f.soll(), 24);
-        let a = f.vorschlag();
-        assert_eq!(a.teilung + 1, 25);
-        assert_eq!(a.achse(a.teilung), 3600.);
-        f.laenge += 1;
-        assert_eq!(f.soll(), 25);
-        assert!(f.vorschlag().ist() <= f.abstand as f64);
-        f.laenge = 9000;
-        f.abstand = 60;
-        assert!(f.vorschlag().gueltig());
-        f.teilung = 0;
-        assert!(!f.gueltig());
+    fn grenzen_rest_und_kollision() {
+        let mut f = Fach::beispiel().feld.unwrap();
+        let mut v = f.eingabe.clone();
+        v.end = 6001;
+        assert!(f.layout(&v).unwrap_err().contains("Endachse"));
+        v.end = 4850;
+        assert!(f.layout(&v).unwrap_err().contains("50 mm Rest"));
+        v.maximum = true;
+        let z = f.layout(&v).unwrap();
+        assert_eq!(z.achsen.len(), 26);
+        assert!(z.achsen.windows(2).all(|a| a[1] - a[0] <= 150));
+        v.spacing = "150".into();
+        assert!(f.layout(&v).unwrap_err().contains("Einheit"));
+        f.eingabe.shift = 26;
+        let msg = f.anwenden().unwrap_err();
+        assert!(msg.contains("B-12 ↔ L-01"));
+        assert_eq!(f.entwurf, f.quelle.structure.initial);
+    }
+    #[test]
+    fn quelle_und_liste() {
+        let plan = Plan::beispiel();
+        let mut f = crate::entwurf::lesen(std::path::Path::new("beispiele/uebergabe.json"), &plan)
+            .unwrap()
+            .fach
+            .feld
+            .unwrap();
+        let mut q = f.quelle.clone();
+        q.structure.section_m[1] = 0.60;
+        assert!(q.pruefen(&plan).is_err());
+        f.eingabe.locks.push(2400);
+        f.anwenden().unwrap();
+        let result = f.auszug().unwrap();
+        let payload = &result["result"]["payload"];
+        assert_eq!(
+            result["result"]["undoRef"],
+            result["request"]["operationId"]
+        );
+        let ids = payload["schedule"][0]["barIds"].as_array().unwrap();
+        assert_eq!(ids.len(), 25);
+        assert_eq!(payload["bars"].as_array().unwrap().len(), 29);
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(&payload["bars"][i]["guid"], id);
+        }
+        assert_eq!(payload["schedule"][0]["cutLength"], serde_json::Value::Null);
+        f.quelle.structure.result_type = "structure.proposal".into();
+        assert!(f.auszug().is_err());
+        f.quelle.structure.result_type = "designResult".into();
+        f.quelle.structure.release = None;
+        assert!(f.auszug().is_err());
+        f.quelle.pruefen(&plan).unwrap();
     }
 }

@@ -2,7 +2,11 @@
 
 Die folgenden Pakete beschreiben den geplanten Ausbau. Ein Paket bleibt offen, bis sein Abnahmekriterium an der integrierten Anwendung geprüft wurde.
 
-## Zuerst umsetzen
+## Lokaler Entwicklungsstand
+
+Der [Probelauf](../README.md#ausprobieren) führt durch alle vier Pakete. Die [lokale Anbindung](Anbindung.md) trennt Testwerte, Freigabeverweise und den Prüfentwurf. Die produktive Abnahme mit PLAN und STRUCT steht aus.
+
+## Gemeinsames Ziel
 
 Ein freigegebenes Bauteil mit Achsen und Deckung aus PLAN und dem Bemessungsstand aus STRUCT verknüpfen. Jede Position muss auf ihren Quellstand verweisen.
 

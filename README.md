@@ -2,11 +2,11 @@
 
 **Bewehrungsplanung** · Entwicklungsstand 0.1.0
 
-Bügelachsen für einen Unterzug zeichnen, einen Höchstabstand vorgeben und die Teilung gleichmäßig verteilen.
+Bügel für einen geraden Rechteckträger verlegen und dieselben Positionen im räumlichen Modell, im Schnitt und im Listenauszug prüfen.
 
 [Arbeitsablauf](#ausprobieren) · [Produktziel](docs/Produkt.md) · [Websitetext](docs/Website.md) · [Arbeitspakete](docs/Arbeitspakete.md) · [Design](docs/Design.md) · [PLAN und Astra](docs/Anbindung.md)
 
-![Laufende Windows-Anwendung KIONOV.rebar mit dem synthetischen Teststand](docs/Arbeitsplatz.png)
+![Bügelverlegung in der Windows-Anwendung KIONOV.rebar mit dem synthetischen Teststand](docs/Verlegung.png)
 
 ## Starten
 
@@ -22,7 +22,13 @@ Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lä
 
 ## Ausprobieren
 
-Bei einer Achslänge von 3.600 mm und einer Vorgabe von 150 mm liefert Astra 24 Felder und 25 Bügel. Erhöhe die Länge auf 3.601 mm. Jetzt sind 25 Felder erforderlich.
+Der Start öffnet [UZ-04 im Testprojekt P27](beispiele/Feld.json). Der 6 m lange Träger und sein Querschnitt von 300 × 550 mm stammen aus dem synthetischen PLAN-Modell. Deckung, Längsstäbe, Auflagerbügel, Freigaben und Bemessung sind ergänzte Testdaten.
+
+1. Vergleiche **Entwurf** und **Vorschau** zwischen 1.200 und 4.800 mm. Aus 21 Bügeln werden bei exakt 15 cm 25 Bügel mit 24 Abständen. Die vier Auflagerbügel bleiben stehen.
+2. Setze das Ende auf 4.850 mm. Astra meldet 50 mm Rest. Nur **Höchstens** erlaubt eine gleichmäßige Aufteilung mit ganzen Millimetern. Probiere auch 6.001 mm und eine Eingabe ohne Einheit. Korrigiere beides mit **STRUCT-Vorgabe**.
+3. Unter **Vorgabe** eine Innenachse bei 2.400 mm fixieren oder die Bügel 26 mm seitlich verschieben. Der Schnitt zeigt den Konflikt mit L-01 und L-03. Korrigiere die Verschiebung auf 0 mm.
+4. Übernimm die Vorschau bei Astra lokal. Unter **Auszug** öffnet B-12 alle Feldbügel im Modell, eine einzelne Achse öffnet den Schnitt. Strg+Z stellt die vorige Verteilung wieder her. Nach erneutem Laden lässt sich der vorige Stand als Vorschau aufrufen.
+5. **PLAN-Prüfentwurf speichern** schreibt eine lokale JSON-Datei in den gewählten Ordner. Strg+S sichert separat den bearbeitbaren Fachentwurf.
 
 **Entwicklungsgrenze**
 
@@ -55,9 +61,9 @@ cargo run --locked -- --grat
 
 `--check` gibt lokal eine JSON-Zusammenfassung aus. Bei echten Projekten kann sie Projektangaben enthalten. Für Screenshots einen freien Dateinamen wählen. `--grat` zeigt den App-Rahmen ohne zweite Wortmarke. Eine Integration in die Systemleiste wird dadurch nicht simuliert.
 
-**Nächster konkreter Schritt**
+**Fachauftrag öffnen**
 
-Ein freigegebenes Bauteil mit Achsen und Deckung aus PLAN und dem Bemessungsstand aus STRUCT verknüpfen. Jede Position muss auf ihren Quellstand verweisen.
+Über **Öffnen → Auftrag oder Fachentwurf** den PLAN-Auftrag laden. Für echte Projekte wird das passende lokale [Fachpaket](docs/Anbindung.md) benötigt. Ohne bestätigte Zuordnung bleibt die Modellansicht verfügbar.
 
 Die [Entwicklungsanleitung](docs/Entwicklung.md) beschreibt die Codebereiche, den optionalen Windows-Build und die Testdaten. [Design.html](docs/Design.html) nach dem Klonen direkt im Browser öffnen. Die Galerie enthält den laufenden Arbeitsplatz und 2 Entwurfsansichten. Die Anzeige auf GitHub funktioniert über [Design.md](docs/Design.md).
 

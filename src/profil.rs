@@ -4,12 +4,12 @@ pub const BEREICH: &str = "Bügelverteilung";
 pub const FOKUS: &str = "UZ-04";
 pub const SYMBOL: usize = 4;
 pub const TITEL: &str = "Bewehrung UZ-04";
-pub const OBJEKT: &str = "Bügel B-12";
+
 pub const QUELLE: &str = "Unterzug · Feldbereich";
 pub const AUFTRAG: &str = "Wie kann ich die Bügel gleichmäßig verteilen?";
-pub const AKTION: &str = "Verteilung übernehmen";
+pub const AKTION: &str = "Lokal übernehmen";
 pub const GRENZE: &str =
-    "Geometrischer Teilungsversuch. Bewehrungsbedarf und Sicherheitsnachweis bleiben offen.";
+    "Geometrischer Prüfentwurf. Bewehrungsbedarf und Sicherheitsnachweis bleiben offen.";
 pub const ID: &str = "rebar";
 pub const NAME: &str = "KIONOV.rebar";
 pub const ZUSATZ: &str = ".rebar";
