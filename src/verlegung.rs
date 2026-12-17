@@ -231,7 +231,7 @@ impl Ansicht {
                 if v.radius.is_none() {
                     ui.colored_label(WARNUNG, "Biegeachsenradius offen. Ecken schematisch.");
                 }
-                if v.hook.as_ref().is_none_or(|h| h.trim().is_empty()) {
+                if v.haken.is_none() && v.hook.as_ref().is_none_or(|h| h.trim().is_empty()) {
                     ui.colored_label(
                         WARNUNG,
                         "Hakenform offen. Keine Schnittlänge oder Fertigungsliste.",
@@ -291,6 +291,7 @@ impl Ansicht {
                     basis.zones[self.zone - 1].distribution.clone()
                 };
                 distribution.zones.clear();
+                distribution.lagerform = None;
                 distribution.locks.clear();
                 self.zone = basis.zones.len() + 1;
                 basis.zones.push(crate::fach::Zone {
@@ -304,6 +305,27 @@ impl Ansicht {
                 self.zone = 0;
             }
         });
+        if self.tab == 3 && !s.supports_mm.is_empty() {
+            ui.collapsing("Form der festen Auflager ergänzen", |ui| {
+                let mut aktiv = basis.lagerform.is_some();
+                if ui
+                    .checkbox(&mut aktiv, "Eigene Hakenangaben für feste Auflager")
+                    .changed()
+                {
+                    let mut form = s.initial.clone();
+                    form.zones.clear();
+                    form.lagerform = None;
+                    basis.lagerform = aktiv.then(|| Box::new(form));
+                }
+                if let Some(form) = &mut basis.lagerform {
+                    ui.horizontal(|ui| {
+                        ui.label("Eckradius");
+                        mm(ui, form.radius.get_or_insert(0));
+                    });
+                    crate::bogen::eingabe(ui, &mut form.haken);
+                }
+            });
+        }
         let e = if self.zone == 0 {
             basis
         } else {
@@ -362,6 +384,10 @@ impl Ansicht {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| crate::bogen::eingabe(ui, &mut e.haken));
+                if e.haken.is_some() {
+                    return;
+                }
                 let mut known = e.zugabe.is_some();
                 if ui
                     .checkbox(&mut known, "Nettozugabe beider Haken")
@@ -571,6 +597,18 @@ impl Ansicht {
             } else {
                 TEAL
             };
+            if let Ok(k) = form.kurve(rect) {
+                let pts = k
+                    .punkte()
+                    .into_iter()
+                    .map(|[x, y]| at(a, x as f32, y as f32))
+                    .collect();
+                p.add(Shape::line(
+                    pts,
+                    Stroke::new((scale * form.diameter as f32).max(1.25), col),
+                ));
+                continue;
+            }
             draw(
                 a,
                 rect,

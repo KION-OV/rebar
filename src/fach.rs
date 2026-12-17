@@ -48,6 +48,10 @@ pub struct Zone {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Vorgabe {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haken: Option<crate::bogen::Haken>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lagerform: Option<Box<Vorgabe>>,
     #[serde(default)]
     pub zones: Vec<Zone>,
     #[serde(default)]
@@ -372,7 +376,12 @@ impl Vorgabe {
             self.radius,
             &self.hook,
             &self.steel,
-            self.zugabe,
+            &self.haken,
+            if self.haken.is_none() {
+                self.zugabe
+            } else {
+                None
+            },
             self.anchorage,
         ))
         .unwrap();
@@ -497,12 +506,21 @@ impl Feld {
                 }
             }
         }
+        let kurve = v
+            .haken
+            .as_ref()
+            .map(|_| v.kurve([x0, y0, x1, y1]))
+            .transpose()?;
         // Abstand zur Mittellinie des abgerundeten Rechtecks im Schnitt.
         for (id, x, y, diam) in &q.structure.longitudinal_mm {
             let dx = (x0 - *x as f32).max(*x as f32 - x1) + radius;
             let dy = (y0 - *y as f32).max(*y as f32 - y1) + radius;
             let dist = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
-            if dist.abs() < half + *diam as f32 / 2. {
+            if kurve
+                .as_ref()
+                .map_or(dist.abs() as f64, |k| k.abstand([*x as f64, *y as f64]))
+                < (d + diam) as f64 / 2. - 1e-8
+            {
                 konflikte.push(format!(
                     "{} ↔ {id} · Kollision bei {} mm",
                     q.structure.mark, station
@@ -567,7 +585,18 @@ impl Feld {
                 return Err("Mehr als 5000 Positionen.".into());
             }
         }
-        let d = q.structure.initial.diameter;
+        let lagerform = self.bereich(v, usize::MAX).2;
+        if let Some(lager) = &v.lagerform {
+            let mut original = q.structure.initial.clone();
+            original.zones.clear();
+            original.lagerform = None;
+            original.haken = lager.haken.clone();
+            original.radius = lager.radius;
+            if original != **lager {
+                return Err("Nur die Hakenführung und der Radius der festen Auflager dürfen ergänzt werden.".into());
+            }
+        }
+        let d = lagerform.diameter;
         if !(1..=100).contains(&d) || q.structure.initial.shift.unsigned_abs() > 10000 {
             return Err("Auflagerdurchmesser oder Versatz prüfen.".into());
         }
@@ -632,7 +661,13 @@ impl Feld {
     pub fn bereich<'a>(&'a self, v: &'a Vorgabe, i: usize) -> (&'a str, bool, &'a Vorgabe) {
         match i {
             0 => ("Feld", false, v),
-            usize::MAX => ("Auflager", true, &self.quelle.structure.initial),
+            usize::MAX => (
+                "Auflager",
+                true,
+                v.lagerform
+                    .as_deref()
+                    .unwrap_or(&self.quelle.structure.initial),
+            ),
             _ => {
                 let b = &v.zones[i - 1];
                 (&b.name, b.support, &b.distribution)
@@ -820,7 +855,7 @@ impl Feld {
                 bars.push(json!({"guid":id,"mark":mark,"anchorMm":xyz,"projectId":r.project_id,"modelId":r.model_id,"axisMm":x,"shapeId":shape,"memberId":q.plan.member_id,"objectVersion":q.plan.object_version,"revision":r.revision_id,"snapshotHash":r.snapshot_hash,"designRevision":s.design_revision,"sourceDistribution":r.operation_id,"locked":lager||form.locks.contains(&x)||x==form.start||x==form.end}));
                 ids.push(id)
             }
-            rows.push(json!({"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
+            rows.push(json!({"axisCurveMm":form.kurve(layout.rechteck).ok(),"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
         }
         Ok(
             json!({"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),

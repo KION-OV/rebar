@@ -143,7 +143,7 @@ impl Astra {
             ..Default::default()
         }
     }
-    fn starten(&mut self, ui: &Ui, f: &Feld) -> Result<(), String> {
+    fn anfrage(&self, f: &Feld) -> Result<(u16, Value), String> {
         let port = self
             .port
             .parse::<u16>()
@@ -153,10 +153,45 @@ impl Astra {
         if !self.aktiv || self.modell.trim().is_empty() || self.frage.trim().is_empty() {
             return Err("Lokales Modell bestätigen und Auftrag eingeben.".into());
         }
-        let sys="Du bist Astra in REBAR. Antworte nur als JSON-Objekt mit tool (layoutLinks für Vorschlag oder inspectLinks für Prüfung), reason (kurze deutsche Begründung), bei mehreren Bereichen zwingend area mit dem exakten Feldnamen (erstes Feld heißt Feld). Auflager bleiben gesperrt. Optional spacing (ganze Zahl mit Einheit mm oder cm), maximum (bool), start und end (ganze mm), fix oder loesen (ein Zeitpunkt als Achse in mm). Sende nur ausdrücklich gewünschte Änderungen. Alle 15 cm bedeutet exakt, höchstens bedeutet maximum=true. Keine eigenen Bemessungswerte, Freigaben oder Aussagen über bereits ausgeführte Aktionen. Unklare Vorgaben mit inspectLinks klären.";
-        let s = &f.quelle.structure;
-        let context = json!({"question":self.frage,"current":f.eingabe,"accepted":f.entwurf,"lengthMm":f.quelle.laenge(),"stations":f.quelle.plan.sections_mm,"exclusions":f.quelle.plan.exclusions_mm,"sectionMm":f.quelle.plan.section_mm,"coverMm":f.quelle.plan.cover_mm,"lockedSupportsMm":s.supports_mm,"localValidation":f.layout(&f.eingabe).map(|z|json!({"axes":z.achsen,"conflicts":z.konflikte})).unwrap_or_else(|e|json!({"error":e}))});
-        let body = json!({"model":self.modell,"messages":[{"role":"system","content":sys},{"role":"user","content":context.to_string()}],"temperature":0,"max_tokens":450,"stream":false,"response_format":{"type":"json_object"}});
+        let sys="Du bist Astra in REBAR. Antworte nur als JSON-Objekt mit tool (layoutLinks für Vorschlag oder inspectLinks für Prüfung), reason (deutsche Begründung bis 12 Wörter), bei mehreren Bereichen zwingend area mit dem exakten Feldnamen (erstes Feld heißt Feld). Auflager bleiben gesperrt. Optional spacing (ganze Zahl mit Einheit mm oder cm), maximum (bool), start und end (ganze mm), fix oder loesen (Achse in mm). Sende nur ausdrücklich gewünschte Änderungen. Alle 15 cm bedeutet exakt, höchstens bedeutet maximum=true. Keine eigenen Bemessungswerte, Freigaben oder Aussagen über bereits ausgeführte Aktionen. Unklare Vorgaben mit inspectLinks klären.";
+        let zones = |v: &Vorgabe| {
+            (0..=v.zones.len()).map(|i|{
+            let (area,locked,b)=f.bereich(v,i);
+            json!({"area":area,"locked":locked,"start":b.start,"end":b.end,"spacing":b.spacing,"maximum":b.maximum,"fixed":b.locks})
+        }).collect::<Vec<_>>()
+        };
+        let context = json!({"question":self.frage,"current":zones(&f.eingabe),"accepted":zones(&f.entwurf),"lengthMm":f.quelle.laenge(),"supportAxesMm":f.quelle.structure.supports_mm});
+        let mut body = json!({"model":self.modell,"messages":[{"role":"system","content":sys},{"role":"user","content":context.to_string()}],"temperature":0,"max_tokens":180,"stream":false,"response_format":{"type":"json_object"}});
+        if self.modell == "grat" {
+            body["chat_template_kwargs"] = json!({"enable_thinking":false});
+            body["response_format"]["schema"] = json!({"type":"object","properties":{
+                "tool":{"type":"string","enum":["layoutLinks","inspectLinks"]},"reason":{"type":"string"},"area":{"type":"string"},"spacing":{"type":"string"},"maximum":{"type":"boolean"},"start":{"type":"integer"},"end":{"type":"integer"},"fix":{"type":"integer"},"loesen":{"type":"integer"}
+            },"required":["tool","reason"],"additionalProperties":false});
+        }
+        Ok((port, body))
+    }
+    pub fn probe() -> Result<(), String> {
+        let f = crate::fach::Fach::beispiel().feld.unwrap();
+        let client=Self{aktiv:true,frage:"Ändere ausschließlich den Abstand im Feld auf exakt 120 mm. Behalte beide Randachsen.".into(),..Self::neu()};
+        let (port, body) = client.anfrage(&f)?;
+        let (v, reason) = anwenden(&f, &senden(port, body)?)?;
+        let mut ziel = f.eingabe.clone();
+        ziel.spacing = "120 mm".into();
+        if v.spacing == "12 cm" {
+            ziel.spacing = v.spacing.clone()
+        }
+        if v != ziel {
+            return Err("Modellvorschlag weicht vom synthetischen Auftrag ab.".into());
+        }
+        println!(
+            "{} · {} Bügel · {reason}",
+            v.spacing,
+            f.layout(&v)?.achsen.len()
+        );
+        Ok(())
+    }
+    fn starten(&mut self, ui: &Ui, f: &Feld) -> Result<(), String> {
+        let (port, body) = self.anfrage(f)?;
         let (tx, rx) = mpsc::channel();
         let c = ui.ctx().clone();
         std::thread::spawn(move || {

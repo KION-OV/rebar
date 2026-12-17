@@ -69,6 +69,10 @@ pub struct Formular {
     pub stahl: String,
     pub haken: String,
     pub zugabe: String,
+    #[serde(default)]
+    pub geometrie: Option<crate::bogen::Haken>,
+    #[serde(default)]
+    pub lagerform: Option<Box<Vorgabe>>,
     pub fest: String,
     pub versatz: String,
 }
@@ -119,6 +123,8 @@ impl Formular {
                 .join("\n"),
             zones: v.zones.clone(),
             anker: v.anchorage,
+            geometrie: v.haken.clone(),
+            lagerform: v.lagerform.clone(),
             schnitt: text(&t.section_mm),
             deckung: text(&t.cover_mm),
             staebe: s
@@ -210,6 +216,8 @@ impl Formular {
         let v = Vorgabe {
             zones: self.zones.clone(),
             anchorage: self.anker,
+            haken: self.geometrie.clone(),
+            lagerform: self.lagerform.clone(),
             start: zahl(&self.start, "Feldanfang")?,
             end: zahl(&self.ziel, "Feldende")?,
             spacing: self.abstand.trim().into(),
@@ -338,7 +346,10 @@ impl Formular {
         row(ui, "Stahl", &mut self.stahl);
         row(ui, "Biegeachsenradius", &mut self.radius);
         row(ui, "Hakenform", &mut self.haken);
-        row(ui, "Nettozugabe beider Haken", &mut self.zugabe);
+        crate::bogen::eingabe(ui, &mut self.geometrie);
+        if self.geometrie.is_none() {
+            row(ui, "Pauschale Zugabe", &mut self.zugabe);
+        }
         row(ui, "Auflagerachsen", &mut self.lager);
         row(ui, "Feste Innenachsen", &mut self.fest);
         row(ui, "Seitlicher Versatz", &mut self.versatz);
@@ -481,5 +492,33 @@ mod tests {
         assert!(ausgabe::dokument(&p, &s, true, false)
             .unwrap()
             .contains("DIN EN ISO 3766"));
+    }
+    #[test]
+    fn massstab_und_bogen() {
+        let (p, mut s) = entwurf::lokal(std::path::Path::new("beispiele/Zweifeldtraeger.json"))
+            .unwrap()
+            .unwrap();
+        let f = s.fach.feld.as_ref().unwrap();
+        let z = f.layout(&f.entwurf).unwrap();
+        let k = f.entwurf.kurve(z.rechteck).unwrap();
+        let erwartet = 2. * (230. + 480. - 8. * 25. / 2.) - 70.
+            + 2. * 60.
+            + std::f64::consts::TAU * 25.
+            + 1.5 * std::f64::consts::PI * 25.;
+        assert!((k.laenge() - erwartet).abs() < 0.001);
+        let html = ausgabe::dokument(&p, &s, true, false).unwrap();
+        assert!(html.contains("Station 0–3380") && html.contains("Station 3380–5000"));
+        assert!(html.matches("Kontrollmaß 100 mm").count() >= 3);
+        assert!(html.contains("M 1:10") && html.contains("R25 +60"));
+        let f = s.fach.feld.as_mut().unwrap();
+        f.entwurf.haken = None;
+        assert!(f.layout(&f.entwurf).unwrap_err().contains("Randbügel"));
+        for zone in &mut f.entwurf.zones {
+            zone.distribution.haken = None;
+        }
+        f.eingabe = f.entwurf.clone();
+        assert!(ausgabe::dokument(&p, &s, true, false)
+            .unwrap_err()
+            .contains("Hakenführung"));
     }
 }

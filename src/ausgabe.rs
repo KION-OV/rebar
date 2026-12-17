@@ -11,6 +11,9 @@ impl Vorgabe {
         self.mass(z.rechteck)
     }
     pub fn mass(&self, rect: [f32; 4]) -> Option<f64> {
+        if self.haken.is_some() {
+            return self.kurve(rect).ok().map(|k| k.laenge());
+        }
         self.hook.as_ref().filter(|h| !h.trim().is_empty())?;
         let [a, b, c, d] = rect;
         let r = self.radius? as f64;
@@ -18,7 +21,7 @@ impl Vorgabe {
         Some(gerade + std::f64::consts::TAU * r + self.zugabe? as f64)
     }
 }
-fn html(s: &str) -> String {
+pub(crate) fn html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -117,6 +120,17 @@ fn bild(f: &Feld, z: &Layout) -> String {
         }
         let count = z.stellen.range(x..=end).count();
         write!(cuts,"<div class='cut'><b>S{no} · {} · {} · {}</b><br>Station {x}–{end} · Länge {} mm<br>{count} Achsen inkl. Rand · Ø {} · {} {}<br>Schnitt bei {x} · {w} × {h} mm<svg viewBox='-20 -20 {} {}' width='100%' height='125'><rect width='{w}' height='{h}' fill='none' stroke='#123' stroke-width='2'/><rect x='{a}' y='{b}' width='{}' height='{}' rx='{}' fill='none' stroke='#00788c' stroke-width='{}'/>",html(name),if support{"Auflager"}else{"Feld"},html(&q.structure.mark),end-x,form.diameter,if form.maximum{"≤"}else{"="},html(&form.spacing),w+40,h+40,c-a,d-b,section.radius.unwrap_or(0),section.diameter).unwrap();
+        if let Ok(k) = section.kurve([a, b, c, d]) {
+            let start = cuts.rfind("<rect x=").unwrap();
+            cuts.truncate(start);
+            write!(
+                cuts,
+                "<path d='{}' fill='none' stroke='#00788c' stroke-width='{}'/>",
+                k.svg(),
+                section.diameter
+            )
+            .unwrap();
+        }
         for (_, xx, yy, diam) in &q.structure.longitudinal_mm {
             write!(
                 cuts,
@@ -136,7 +150,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         return Err("Trägereingabe zuerst abschließen.".into());
     }
     let mut out = if csv {
-        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Verankerung_mm;Einzellänge_mm;Form;Status\r\n")
+        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Geraden_mm;Boegen_mm;Verankerung_mm;Einzellänge_mm;Form;Status\r\n")
     } else {
         format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Verlegeplan und Biegeliste</title><style>body{{font:14px system-ui;color:#112033;max-width:1020px;margin:3em auto}}h1,h2{{color:#00788c}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ccd6dd;text-align:left;padding:6px;overflow-wrap:anywhere}}th{{background:#eff4f8}}p{{overflow-wrap:anywhere}}@media print{{section+section{{break-before:page}}tr{{break-inside:avoid}}}}</style><h1>{} · Verlegeplan und Biegeliste</h1><p>{} · {} · {} · Maße in mm</p><p>{}</p>",html(&p.name),html(&p.bezug.projekt_id),html(&p.bezug.revision),html(&p.bezug.digest),html(&s.notiz))
     };
@@ -165,6 +179,11 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             "Lokaler Entwurf · keine Tragwerksfreigabe"
         };
         if !csv {
+            let zeichnung = if s.blatt.massstab.trim().is_empty() {
+                bild(f, &z)
+            } else {
+                crate::druck::blaetter(p, s, f, &z, &payload)?
+            };
             write!(
                 out,
                 "<section><div class='kopf'><div><b>{}</b> · {}</div><div>{}</div><div>{}</div>",
@@ -187,7 +206,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .unwrap()
             }
             out += "</div>";
-            write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {:?} · Deckung {:?}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],t.axis_mm,t.cover_mm,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,bild(f,&z)).unwrap();
+            write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {:?} · Deckung {:?}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],t.axis_mm,t.cover_mm,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,zeichnung).unwrap();
         }
         let mut positions = String::new();
         let mut bars = payload["bars"].as_array().unwrap().iter();
@@ -210,7 +229,37 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .as_deref()
                 .filter(|x| !x.trim().is_empty())
                 .unwrap_or("offen");
-            let skizze=format!("<svg width='100' height='58' viewBox='0 0 100 58'><rect x='14' y='7' width='72' height='44' rx='6' fill='none' stroke='#112033' stroke-width='2'/><text x='50' y='25' text-anchor='middle' font-size='12'>{}</text><text x='50' y='40' text-anchor='middle' font-size='12'>↕ {}</text></svg>",groesse(0),groesse(1));
+            let rechteck = serde_json::from_value::<[f32; 4]>(rect.clone()).unwrap();
+            let kurve = form.kurve(rechteck).ok();
+            let info = if let Some(h) = &form.haken {
+                format!(
+                    "{} · Abstand {} · links {:?} / rechts {:?} (°, R, mm)",
+                    if h.unten { "unten" } else { "oben" },
+                    h.abstand,
+                    h.links,
+                    h.rechts
+                )
+            } else {
+                hook.to_owned()
+            };
+            let bogen = kurve
+                .as_ref()
+                .map(|k| format!("{:.2}", k.bogen_mm))
+                .unwrap_or("offen".into());
+            let gerade = kurve
+                .as_ref()
+                .map(|k| format!("{:.2}", k.gerade_mm))
+                .unwrap_or("offen".into());
+            let zugabe = if kurve.is_some() {
+                "entfällt".into()
+            } else {
+                opt(form.zugabe)
+            };
+            let skizze = if let Some(k) = &kurve {
+                format!("<svg width='100' height='80' viewBox='0 0 {} {}'><path d='{}' fill='none' stroke='#00788c' stroke-width='{}'/></svg>Gerade {gerade} · Bogen {bogen}",rechteck[2]+20.,rechteck[3]+20.,k.svg(),form.diameter)
+            } else {
+                format!("<svg width='100' height='58' viewBox='0 0 100 58'><rect x='14' y='7' width='72' height='44' rx='6' fill='none' stroke='#112033' stroke-width='2'/><text x='50' y='25' text-anchor='middle' font-size='12'>{}</text><text x='50' y='40' text-anchor='middle' font-size='12'>↕ {}</text></svg>",groesse(0),groesse(1))
+            };
             let length = |n: u64| {
                 row["cutLength"]
                     .as_f64()
@@ -218,7 +267,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                     .unwrap_or("offen".into())
             };
             if !csv {
-                write!(out,"<tr><td>{}</td><td>{}</td><td>{count}</td><td>{} / {}</td><td>{} × {} / {}{skizze}</td><td>{} / {} / {anker}</td><td>{} / {}</td></tr>",html(mark),html(zone),html(&form.steel),form.diameter,groesse(0),groesse(1),opt(form.radius),html(hook),opt(form.zugabe),length(1),length(count)).unwrap();
+                write!(out,"<tr><td>{}</td><td>{}</td><td>{count}</td><td>{} / {}</td><td>{} × {} / {}{skizze}</td><td>{} / {} / {anker}</td><td>{} / {}</td></tr>",html(mark),html(zone),html(&form.steel),form.diameter,groesse(0),groesse(1),opt(form.radius),html(&info),zugabe,length(1),length(count)).unwrap();
             }
             for bar in bars.by_ref().take(count as usize) {
                 let id = bar["guid"].as_str().unwrap();
@@ -244,8 +293,10 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                         groesse(0),
                         groesse(1),
                         opt(form.radius),
-                        hook.into(),
-                        opt(form.zugabe),
+                        info.clone(),
+                        zugabe.clone(),
+                        gerade.clone(),
+                        bogen.clone(),
                         anker.clone(),
                         length(1),
                         row["shapeHash"].as_str().unwrap().into(),
@@ -265,7 +316,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             }
         }
         if !csv {
-            out+="</table><p>Skizzen schematisch. Verankerungsvorgaben und Nettozugabe sind getrennte Angaben. Rechnerische Achslänge mit vier Viertelkreisen und angegebener Nettozugabe. Ohne Radius oder Hakenangaben bleibt die Länge offen. Haken sind im Schnitt nicht dargestellt.</p><h3>Längsstäbe</h3>";
+            out+="</table><p>Listenskizzen ohne Maßstab. Geometrisch erfasste Haken zählen mit ihren tatsächlichen Bogen- und Geradenlängen. Pauschale Zugaben sind nur Rechenwerte ohne Hakenführung. Verankerungsvorgaben sind getrennte Angaben.</p><h3>Längsstäbe</h3>";
             for (id, x, y, d) in &b.longitudinal_mm {
                 write!(out, "<p>{} · Ø {d} · X {x} · Y {y}</p>", html(id)).unwrap()
             }

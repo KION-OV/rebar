@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Serialize, Deserialize, PartialEq, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Blatt {
+    pub massstab: String,
     pub land: String,
     pub bundesland: String,
     pub grundlage: String,
@@ -72,6 +73,16 @@ impl Blatt {
             }
         });
         ui.label(self.bezug());
+        ui.horizontal_wrapped(|ui| {
+            ui.label("A3 quer · Maßstab 1 :");
+            ui.add(
+                TextEdit::singleline(&mut self.massstab)
+                    .hint_text("Nenner")
+                    .desired_width(70.)
+                    .char_limit(4),
+            );
+            ui.label("Leer für schematische Vorschau");
+        });
         ui.label("Prüfwerte aus dem Projekt übernehmen. Ein Länderwechsel leert die regionalen Angaben und Prüfwerte.");
         let labels = self.daten().map(|(n, _)| n);
         for (i, s) in [
@@ -145,7 +156,12 @@ impl Blatt {
             }
             prev = Some((x, form.diameter));
             if rolle.is_some_and(|n| {
-                form.radius
+                form.haken.as_ref().is_some_and(|h| {
+                    [h.links, h.rechts]
+                        .iter()
+                        .any(|e| 2. * e[1] as f64 - (form.diameter as f64) < n)
+                }) || form
+                    .radius
                     .is_none_or(|r| ((2 * r - form.diameter) as f64) < n)
             }) {
                 fehler.push(format!(

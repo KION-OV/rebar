@@ -23,14 +23,14 @@ Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lä
 ## Eigene Projekte
 
 1. Gib den Projektnamen ein und wähle **+ Träger**. Gib beide Achspunkte, Höhenlage, Rechteckquerschnitt und sechs Deckungsmaße in Millimetern an. Bei einer PLAN-Datei wählst du stattdessen eine Linie im Grundriss und öffnest die Auswahl in der Bewehrung.
-2. Erfasse die Längsstäbe zeilenweise mit Kennung, X ab links, Y ab oben und Durchmesser. Ergänze gegebenenfalls gesperrte Abschnitte mit Kennung und Achsgrenzen. Die Fachplanung liefert die Bewehrungsvorgabe einschließlich Abstand und Einheit. Die Nettozugabe bezeichnet die Längendifferenz durch beide Haken gegenüber der geschlossenen Achskurve. Ohne diese Angabe bleibt die Länge offen.
+2. Erfasse die Längsstäbe zeilenweise mit Kennung, X ab links, Y ab oben und Durchmesser. Ergänze gegebenenfalls gesperrte Abschnitte mit Kennung und Achsgrenzen. Die Fachplanung liefert die Bewehrungsvorgabe einschließlich Abstand und Einheit. Unter **Endhaken geometrisch festlegen** die Hakenlage, den Abstand der Bogenanfänge und pro Ende den Winkel, Achsradius und geraden Schenkel eingeben. Ältere Nettozugaben sind nur für eine überschlägige Listenlänge verwendbar.
 3. Übernimm den Träger. Unter **Vorgabe** kannst du Achsen fixieren und die Bügelform ändern. Astra prüft die Vorschau. **Lokal übernehmen** schreibt die Verteilung in den Entwurf. **Träger bearbeiten** öffnet die lokal erfasste Grundlage erneut. Strg+Z nimmt Änderungen zurück.
 4. Lege weitere Träger an. Wechsle über die Trägerauswahl, Suche oder den Grundriss. **Ausgabe** erzeugt für die Auswahl oder alle Träger eine druckbare HTML-Datei mit Schnitt, Ansicht, Biegeliste und Positionen oder eine CSV je Bügel. Öffne die HTML-Datei lokal und drucke sie bei Bedarf als PDF. Ausgaben sind Prüfunterlagen ohne Tragwerks- oder Fertigungsfreigabe.
 5. Strg+S sichert auch unvollständige Formulare unter einem neuen Namen. Eigene JSON-Projekte öffnen direkt über **Öffnen → Projekt oder Auftrag öffnen**, per Drag-and-drop oder als Programmargument. PLAN-gebundene Entwürfe brauchen zuerst dieselbe .kplan-Datei.
 
 ## Bewehrungspläne für Deutschland und Österreich
 
-[Planblatt ansehen](docs/Zweifeldtraeger.html) · [Bearbeitbares Testprojekt](beispiele/Zweifeldtraeger.json)
+[Planblatt 1:10](docs/Massstab.html) · [Bearbeitbares Testprojekt](beispiele/Zweifeldtraeger.json)
 
 Für eine direkte Ausgabe aller Träger aus einem lokalen Projekt verwende `kionov-rebar.exe Projekt.json --planblatt Ausgabe.html`. Die Ausgabedatei muss neu sein.
 
@@ -40,13 +40,17 @@ Die eingegebenen Projektwerte gelten für alle Träger des Projekts. Geprüft we
 
 Bei geneigten Trägern beide Z-Höhen angeben. Stationen liegen entlang der räumlichen Achse. Zusätzliche Querschnitte mit Achsmaß, Breite und Höhe erfassen. Unter **+ Bereich kopieren** einen eigenen Bereich benennen, seine Grenzen anpassen und bei Bedarf als Auflagerzone kennzeichnen. Jeder Bereich hat eigene Abstände, Fixierungen und Formparameter. An gemeinsamen Endachsen zählt bei gleicher Form ein Bügel. Für einen markierten Bügel lässt sich im Schnitt ein Fixpunkt vormerken. Unter **Vorgabe** dessen Achsmaß anpassen und fixieren. Die Vorschau vor der Übernahme kontrollieren.
 
-Das HTML-Planblatt ist für A3 quer angelegt. Es enthält eine abgewickelte Längsansicht, Schnitte am Bereichsanfang, Positionsverweise, schematische Formskizzen und das Schriftfeld. Maße in mm haben Vorrang. Ansicht und Skizzen sind nicht maßstäblich. Eine grafische Biegeanweisung mit exakter Hakenführung und die fachliche Freigabe bleiben offen.
+Das HTML-Planblatt ist für A3 quer angelegt. Es enthält eine abgewickelte Längsansicht, Schnitte am Bereichsanfang, Positionsverweise, schematische Formskizzen und das Schriftfeld. Für maßstäbliche Ansichten den Nenner im Planblatt eintragen, etwa 10 für 1:10. Ohne Nenner bleibt die Zeichnung schematisch. Der maßstäbliche Export verlangt vollständig definierte Endhaken und Eckradien für jede Form. Für feste Auflager unter Vorgabe die Auflagerform ergänzen. Listenbilder sind verkleinert.
+
+Die abgewickelte Längsansicht verteilt sich automatisch auf nummerierte A3-Blätter. Die gemeinsame Anschlussstation benachbarter Blätter zählt in der Liste nur einmal. Die Schnitte zeigen die tatsächlichen Bogenachsen. Bei zu großen Querschnitten weist die Anwendung den erforderlichen Mindestnenner aus.
+
+**Drucken** · A3 quer, 100 %, keine Anpassung und keine Browser-Kopf- oder Fußzeilen. Auf jedem Zeichnungsblatt die Kontrollstrecke zwischen den Strichmitten mit 100 mm vergleichen. Bei Abweichung die Druckeinstellungen korrigieren. Die Ausgabe bleibt ein Prüfentwurf.
 
 ## Astra mit lokalem Modell
 
-Standardmäßig prüft REBAR geometrisch mit lokalen Regeln. Für freie Anweisungen auf diesem Rechner einen rein lokal betriebenen, OpenAI-kompatiblen Inferenzserver mit JSON-Unterstützung bereitstellen. Unter **KI auf diesem Rechner** Port und Modellname eintragen und den Offlinebetrieb bestätigen. KIONOV_AI_PORT und KIONOV_AI_MODEL können die Felder vorbelegen. Die Anwendung benötigt dafür curl im Suchpfad. Sie spricht ausschließlich 127.0.0.1 an, ohne Proxy oder Weiterleitungen. Keine Cloud-Modelle oder weiterleitenden Server verwenden.
+Standardmäßig prüft REBAR geometrisch mit lokalen Regeln. Für freie Anweisungen auf diesem Rechner einen rein lokal betriebenen, OpenAI-kompatiblen Inferenzserver mit JSON-Unterstützung bereitstellen. Unter **KI auf diesem Rechner** Port und Modellname eintragen und den Offlinebetrieb bestätigen. KIONOV_AI_PORT und KIONOV_AI_MODEL können die Felder vorbelegen. Für Grat werden Port 18473 und Modell grat vom gemeinsamen Starter gesetzt. Der lokale Client deaktiviert Thinking und beschränkt Grat auf eine kurze Werkzeugantwort. Mit `--check-astra` lässt sich ein synthetischer Auftrag ohne Projektdatei prüfen. Die Anwendung benötigt dafür curl im Suchpfad. Sie spricht ausschließlich 127.0.0.1 an, ohne Proxy oder Weiterleitungen. Keine Cloud-Modelle oder weiterleitenden Server verwenden.
 
-Mit **KI-Vorschau anfordern** erhält der lokale Server die Anweisung, Maße, Sperrpunkte, aktuellen Eingaben und das geometrische Prüfergebnis. Die Werkzeuge inspectLinks und layoutLinks erlauben Prüfung und Änderungen an Feldgrenzen, Abstand, Abstandsregel und Fixierungen. Der Rechner prüft die Antwort vor der Vorschau. Korrigiere sie mit einer weiteren Anweisung oder direkt im Formular. Die eigentliche Übernahme bleibt eine eigene Handlung.
+Mit **KI-Vorschau anfordern** erhält der lokale Server die Anweisung, Trägerlänge, Bereichsnamen, Verteilungsmaße, Fixpunkte und gesperrten Auflagerachsen. Die Werkzeuge inspectLinks und layoutLinks erlauben Prüfung und Änderungen an Feldgrenzen, Abstand, Abstandsregel und Fixierungen. Der Rechner prüft die Antwort vor der Vorschau. Korrigiere sie mit einer weiteren Anweisung oder direkt im Formular. Die eigentliche Übernahme bleibt eine eigene Handlung.
 
 ## Ausprobieren
 

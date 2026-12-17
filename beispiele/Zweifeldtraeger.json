@@ -21,7 +21,8 @@
       "rolle": "40",
       "anker": "100",
       "licht": "25",
-      "hinweis": "Nur zur Funktionsprüfung"
+      "hinweis": "Nur zur Funktionsprüfung",
+      "massstab": "10"
     },
     "fach": {
       "feld": {
@@ -160,8 +161,8 @@
               "diameter": 10,
               "radius": 25,
               "steel": "Teststahl",
-              "hook": "Testform",
-              "zugabe": 120,
+              "hook": "Doppelhaken",
+              "zugabe": null,
               "anchorage": [
                 100,
                 100
@@ -180,14 +181,28 @@
                     "diameter": 10,
                     "radius": 25,
                     "steel": "Teststahl",
-                    "hook": "Testform",
-                    "zugabe": 120,
+                    "hook": "Doppelhaken",
+                    "zugabe": null,
                     "anchorage": [
                       100,
                       100
                     ],
                     "shift": 0,
-                    "locks": []
+                    "locks": [],
+                    "haken": {
+                      "unten": false,
+                      "abstand": 70,
+                      "links": [
+                        135,
+                        25,
+                        60
+                      ],
+                      "rechts": [
+                        135,
+                        25,
+                        60
+                      ]
+                    }
                   }
                 },
                 {
@@ -201,17 +216,45 @@
                     "diameter": 10,
                     "radius": 25,
                     "steel": "Teststahl",
-                    "hook": "Testform",
-                    "zugabe": 120,
+                    "hook": "Doppelhaken",
+                    "zugabe": null,
                     "anchorage": [
                       100,
                       100
                     ],
                     "shift": 0,
-                    "locks": []
+                    "locks": [],
+                    "haken": {
+                      "unten": false,
+                      "abstand": 70,
+                      "links": [
+                        135,
+                        25,
+                        60
+                      ],
+                      "rechts": [
+                        135,
+                        25,
+                        60
+                      ]
+                    }
                   }
                 }
-              ]
+              ],
+              "haken": {
+                "unten": false,
+                "abstand": 70,
+                "links": [
+                  135,
+                  25,
+                  60
+                ],
+                "rechts": [
+                  135,
+                  25,
+                  60
+                ]
+              }
             },
             "proposal": {
               "start": 100,
@@ -221,8 +264,8 @@
               "diameter": 10,
               "radius": 25,
               "steel": "Teststahl",
-              "hook": "Testform",
-              "zugabe": 120,
+              "hook": "Doppelhaken",
+              "zugabe": null,
               "anchorage": [
                 100,
                 100
@@ -241,14 +284,28 @@
                     "diameter": 10,
                     "radius": 25,
                     "steel": "Teststahl",
-                    "hook": "Testform",
-                    "zugabe": 120,
+                    "hook": "Doppelhaken",
+                    "zugabe": null,
                     "anchorage": [
                       100,
                       100
                     ],
                     "shift": 0,
-                    "locks": []
+                    "locks": [],
+                    "haken": {
+                      "unten": false,
+                      "abstand": 70,
+                      "links": [
+                        135,
+                        25,
+                        60
+                      ],
+                      "rechts": [
+                        135,
+                        25,
+                        60
+                      ]
+                    }
                   }
                 },
                 {
@@ -262,17 +319,45 @@
                     "diameter": 10,
                     "radius": 25,
                     "steel": "Teststahl",
-                    "hook": "Testform",
-                    "zugabe": 120,
+                    "hook": "Doppelhaken",
+                    "zugabe": null,
                     "anchorage": [
                       100,
                       100
                     ],
                     "shift": 0,
-                    "locks": []
+                    "locks": [],
+                    "haken": {
+                      "unten": false,
+                      "abstand": 70,
+                      "links": [
+                        135,
+                        25,
+                        60
+                      ],
+                      "rechts": [
+                        135,
+                        25,
+                        60
+                      ]
+                    }
                   }
                 }
-              ]
+              ],
+              "haken": {
+                "unten": false,
+                "abstand": 70,
+                "links": [
+                  135,
+                  25,
+                  60
+                ],
+                "rechts": [
+                  135,
+                  25,
+                  60
+                ]
+              }
             }
           }
         },
@@ -284,8 +369,8 @@
           "diameter": 10,
           "radius": 25,
           "steel": "Teststahl",
-          "hook": "Testform",
-          "zugabe": 120,
+          "hook": "Doppelhaken",
+          "zugabe": null,
           "anchorage": [
             100,
             100
@@ -304,14 +389,28 @@
                 "diameter": 10,
                 "radius": 25,
                 "steel": "Teststahl",
-                "hook": "Testform",
-                "zugabe": 120,
+                "hook": "Doppelhaken",
+                "zugabe": null,
                 "anchorage": [
                   100,
                   100
                 ],
                 "shift": 0,
-                "locks": []
+                "locks": [],
+                "haken": {
+                  "unten": false,
+                  "abstand": 70,
+                  "links": [
+                    135,
+                    25,
+                    60
+                  ],
+                  "rechts": [
+                    135,
+                    25,
+                    60
+                  ]
+                }
               }
             },
             {
@@ -325,17 +424,45 @@
                 "diameter": 10,
                 "radius": 25,
                 "steel": "Teststahl",
-                "hook": "Testform",
-                "zugabe": 120,
+                "hook": "Doppelhaken",
+                "zugabe": null,
                 "anchorage": [
                   100,
                   100
                 ],
                 "shift": 0,
-                "locks": []
+                "locks": [],
+                "haken": {
+                  "unten": false,
+                  "abstand": 70,
+                  "links": [
+                    135,
+                    25,
+                    60
+                  ],
+                  "rechts": [
+                    135,
+                    25,
+                    60
+                  ]
+                }
               }
             }
-          ]
+          ],
+          "haken": {
+            "unten": false,
+            "abstand": 70,
+            "links": [
+              135,
+              25,
+              60
+            ],
+            "rechts": [
+              135,
+              25,
+              60
+            ]
+          }
         },
         "eingabe": {
           "start": 100,
@@ -345,8 +472,8 @@
           "diameter": 10,
           "radius": 25,
           "steel": "Teststahl",
-          "hook": "Testform",
-          "zugabe": 120,
+          "hook": "Doppelhaken",
+          "zugabe": null,
           "anchorage": [
             100,
             100
@@ -365,14 +492,28 @@
                 "diameter": 10,
                 "radius": 25,
                 "steel": "Teststahl",
-                "hook": "Testform",
-                "zugabe": 120,
+                "hook": "Doppelhaken",
+                "zugabe": null,
                 "anchorage": [
                   100,
                   100
                 ],
                 "shift": 0,
-                "locks": []
+                "locks": [],
+                "haken": {
+                  "unten": false,
+                  "abstand": 70,
+                  "links": [
+                    135,
+                    25,
+                    60
+                  ],
+                  "rechts": [
+                    135,
+                    25,
+                    60
+                  ]
+                }
               }
             },
             {
@@ -386,17 +527,45 @@
                 "diameter": 10,
                 "radius": 25,
                 "steel": "Teststahl",
-                "hook": "Testform",
-                "zugabe": 120,
+                "hook": "Doppelhaken",
+                "zugabe": null,
                 "anchorage": [
                   100,
                   100
                 ],
                 "shift": 0,
-                "locks": []
+                "locks": [],
+                "haken": {
+                  "unten": false,
+                  "abstand": 70,
+                  "links": [
+                    135,
+                    25,
+                    60
+                  ],
+                  "rechts": [
+                    135,
+                    25,
+                    60
+                  ]
+                }
               }
             }
-          ]
+          ],
+          "haken": {
+            "unten": false,
+            "abstand": 70,
+            "links": [
+              135,
+              25,
+              60
+            ],
+            "rechts": [
+              135,
+              25,
+              60
+            ]
+          }
         },
         "vorher": null
       }

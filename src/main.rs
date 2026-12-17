@@ -5,7 +5,9 @@ mod app;
 mod astra;
 mod ausgabe;
 mod auswertung;
+mod bogen;
 mod design;
+mod druck;
 mod entwurf;
 mod fach;
 mod kplan;
@@ -32,6 +34,7 @@ fn main() -> Result<(), String> {
             Some("--planblatt") => {
                 ausgabe = Some(PathBuf::from(args.next().ok_or("HTML-Dateiname fehlt.")?))
             }
+            Some("--check-astra") => return astra::Astra::probe(),
             Some("--check") => pruefen = true,
             Some("--beispiel") => beispiel = true,
             Some("--grat") => grat = true,
@@ -54,7 +57,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--check-astra] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
