@@ -28,6 +28,20 @@ Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lä
 4. Lege weitere Träger an. Wechsle über die Trägerauswahl, Suche oder den Grundriss. **Ausgabe** erzeugt für die Auswahl oder alle Träger eine druckbare HTML-Datei mit Schnitt, Ansicht, Biegeliste und Positionen oder eine CSV je Bügel. Öffne die HTML-Datei lokal und drucke sie bei Bedarf als PDF. Ausgaben sind Prüfunterlagen ohne Tragwerks- oder Fertigungsfreigabe.
 5. Strg+S sichert auch unvollständige Formulare unter einem neuen Namen. Eigene JSON-Projekte öffnen direkt über **Öffnen → Projekt oder Auftrag öffnen**, per Drag-and-drop oder als Programmargument. PLAN-gebundene Entwürfe brauchen zuerst dieselbe .kplan-Datei.
 
+## Bewehrungspläne für Deutschland und Österreich
+
+[Planblatt ansehen](docs/Zweifeldtraeger.html) · [Bearbeitbares Testprojekt](beispiele/Zweifeldtraeger.json)
+
+Für eine direkte Ausgabe aller Träger aus einem lokalen Projekt verwende `kionov-rebar.exe Projekt.json --planblatt Ausgabe.html`. Die Ausgabedatei muss neu sein.
+
+Unter **Planblatt** zuerst Land und Bundesland wählen. Regelwerk mit Ausgabe, Beton, Exposition, Planstand, Bearbeitung, Prüfperson sowie Anschluss- und Stoßdetails ergänzen. Das Land bestimmt den angezeigten Prüfhinweis. Die [deutschen Landesbestimmungen](https://www.dibt.de/de/wir-bieten/technische-baubestimmungen) und den [österreichischen Umsetzungsstand](https://www.oib.or.at/kernaufgaben/oib-richtlinien/) projektbezogen prüfen. Für die grafische Darstellung siehe [DIN EN ISO 3766](https://www.dinmedia.de/de/norm/din-en-iso-3766/66056354) sowie für Österreich [ÖNORM EN ISO 3766](https://www.bdb.at/Service/NormenDetail?id=186299) und [ÖNORM A 6220](https://www.bdb.at/Service/NormenDetail?id=407248).
+
+Die eingegebenen Projektwerte gelten für alle Träger des Projekts. Geprüft werden die sechs Deckungsangaben, Abstände aufeinanderfolgender Bügel einschließlich Bereichsübergängen, lichte Weiten paralleler Stäbe, Biegerollendurchmesser und Verankerungsvorgaben je Bügelende. Widersprüche sperren Übernahme und Ausgabe. Leere Prüfwerte bleiben offen. Die Anwendung enthält keine vollständigen nationalen Normtexte oder automatischen Bemessungsnachweise.
+
+Bei geneigten Trägern beide Z-Höhen angeben. Stationen liegen entlang der räumlichen Achse. Zusätzliche Querschnitte mit Achsmaß, Breite und Höhe erfassen. Unter **+ Bereich kopieren** einen eigenen Bereich benennen, seine Grenzen anpassen und bei Bedarf als Auflagerzone kennzeichnen. Jeder Bereich hat eigene Abstände, Fixierungen und Formparameter. An gemeinsamen Endachsen zählt bei gleicher Form ein Bügel. Für einen markierten Bügel lässt sich im Schnitt ein Fixpunkt vormerken. Unter **Vorgabe** dessen Achsmaß anpassen und fixieren. Die Vorschau vor der Übernahme kontrollieren.
+
+Das HTML-Planblatt ist für A3 quer angelegt. Es enthält eine abgewickelte Längsansicht, Schnitte am Bereichsanfang, Positionsverweise, schematische Formskizzen und das Schriftfeld. Maße in mm haben Vorrang. Ansicht und Skizzen sind nicht maßstäblich. Eine grafische Biegeanweisung mit exakter Hakenführung und die fachliche Freigabe bleiben offen.
+
 ## Astra mit lokalem Modell
 
 Standardmäßig prüft REBAR geometrisch mit lokalen Regeln. Für freie Anweisungen auf diesem Rechner einen rein lokal betriebenen, OpenAI-kompatiblen Inferenzserver mit JSON-Unterstützung bereitstellen. Unter **KI auf diesem Rechner** Port und Modellname eintragen und den Offlinebetrieb bestätigen. KIONOV_AI_PORT und KIONOV_AI_MODEL können die Felder vorbelegen. Die Anwendung benötigt dafür curl im Suchpfad. Sie spricht ausschließlich 127.0.0.1 an, ohne Proxy oder Weiterleitungen. Keine Cloud-Modelle oder weiterleitenden Server verwenden.

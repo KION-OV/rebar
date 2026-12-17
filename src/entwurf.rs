@@ -15,6 +15,8 @@ const LIMIT: u64 = 16 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub struct Stand {
     #[serde(default)]
+    pub blatt: crate::planblatt::Blatt,
+    #[serde(default)]
     pub bindung: Option<(String, serde_json::Value)>,
     #[serde(default)]
     pub name: String,
@@ -244,7 +246,8 @@ pub fn rueckgabe(
         return Err("Trägereingabe erst abschließen.".into());
     }
     let feld = s.fach.feld.as_ref().ok_or("Kein Feld ausgewählt.")?;
-    let result = if register {
+    s.blatt.sperre(feld, &feld.entwurf)?;
+    let mut result = if register {
         let (id, request) = s
             .bindung
             .as_ref()
@@ -271,6 +274,7 @@ pub fn rueckgabe(
     } else {
         feld.auszug()?
     };
+    result["result"]["payload"]["sheet"] = serde_json::json!(&s.blatt);
     let key = Sha256::digest(
         result["request"]["operationId"]
             .as_str()

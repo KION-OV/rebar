@@ -50,6 +50,12 @@ pub struct Formular {
     pub anfang: String,
     pub ende: String,
     pub hoehe: String,
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub zones: Vec<Zone>,
+    #[serde(default)]
+    pub anker: Option<[i32; 2]>,
     pub schnitt: String,
     pub deckung: String,
     pub staebe: String,
@@ -104,7 +110,15 @@ impl Formular {
             stand: s.design_revision.clone(),
             anfang: text(&a[..2]),
             ende: text(&b[..2]),
-            hoehe: a[2].to_string(),
+            hoehe: text(&[a[2], b[2]]),
+            profile: t
+                .sections_mm
+                .iter()
+                .map(|n| text(n))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            zones: v.zones.clone(),
+            anker: v.anchorage,
             schnitt: text(&t.section_mm),
             deckung: text(&t.cover_mm),
             staebe: s
@@ -149,8 +163,23 @@ impl Formular {
         }
         let [x, y] = masse(&self.anfang, "Anfang")?;
         let [u, v] = masse(&self.ende, "Ende")?;
-        let z = zahl(&self.hoehe, "Höhenlage")?;
-        let axis_mm = [[x, y, z], [u, v, z]];
+        let heights = liste(&self.hoehe, "Höhenlage")?;
+        let (z, end_z) = match heights.as_slice() {
+            [a] => (*a, *a),
+            [a, b] => (*a, *b),
+            _ => return Err("Eine gemeinsame Höhe oder zwei Endhöhen eingeben.".into()),
+        };
+        let sections_mm: Vec<[i32; 3]> = self
+            .profile
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| masse(l, "Station Breite Höhe"))
+            .collect::<Result<_, _>>()?;
+        let sections_m = sections_mm
+            .iter()
+            .map(|row| row.map(|x| x as f64 / 1000.))
+            .collect();
+        let axis_mm = [[x, y, z], [u, v, end_z]];
         let section_mm = masse(&self.schnitt, "Querschnitt")?;
         let cover_mm = masse(&self.deckung, "Deckung")?;
         let mut exclusions_mm = vec![];
@@ -179,6 +208,8 @@ impl Formular {
             ))
         }
         let v = Vorgabe {
+            zones: self.zones.clone(),
+            anchorage: self.anker,
             start: zahl(&self.start, "Feldanfang")?,
             end: zahl(&self.ziel, "Feldende")?,
             spacing: self.abstand.trim().into(),
@@ -218,6 +249,7 @@ impl Formular {
                 release: String::new(),
                 axis_mm,
                 section_mm,
+                sections_mm,
                 cover_mm,
                 exclusions_mm,
             },
@@ -231,6 +263,7 @@ impl Formular {
                 status: "draft".into(),
                 release: None,
                 axis_m: axis_mm.map(|a| a.map(|n| n as f64 / 1000.)),
+                sections_m,
                 section_m: section_mm.map(|n| n as f64 / 1000.),
                 mark: self.marke.trim().into(),
                 longitudinal_mm: staebe,
@@ -270,8 +303,10 @@ impl Formular {
             row(ui, "Anfang X Y", &mut self.anfang);
             row(ui, "Ende X Y", &mut self.ende);
         });
-        row(ui, "Höhenlage Z", &mut self.hoehe);
-        row(ui, "Breite Höhe", &mut self.schnitt);
+        row(ui, "Z Anfang und Ende", &mut self.hoehe);
+        row(ui, "Breite Höhe am Anfang", &mut self.schnitt);
+        ui.label(txt("Variable Querschnitte · je Zeile Achsmaß, Breite, Höhe in mm. Dazwischen linear, danach konstant."));
+        ui.add(TextEdit::multiline(&mut self.profile).desired_rows(2));
         ui.label(txt("Deckung links, rechts, oben, unten, Anfang, Ende"));
         row(ui, "Deckung außen", &mut self.deckung);
         band(ui, "Durchgehende Längsstäbe");
@@ -384,5 +419,67 @@ mod tests {
         assert!(
             html.contains("Halle &lt;Nord&gt;") && html.contains("T9") && !html.contains("T10")
         );
+    }
+    #[test]
+    fn geneigte_felder_und_planblatt() {
+        let mut p = Plan::neu();
+        let mut form = Formular::von(Fach::beispiel().feld.as_ref().unwrap());
+        form.anfang = "0 0".into();
+        form.ende = "4000 0".into();
+        form.hoehe = "0 3000".into();
+        form.profile = "5000 400 650".into();
+        form.lager.clear();
+        form.start = "100".into();
+        form.ziel = "2100".into();
+        form.abstand = "200 mm".into();
+        let mut f = form.bauen(&p).unwrap();
+        let mut lager = f.eingabe.clone();
+        lager.start = 2100;
+        lager.end = 2900;
+        lager.spacing = "100 mm".into();
+        let mut rechts = f.eingabe.clone();
+        rechts.start = 2900;
+        rechts.end = 4900;
+        f.eingabe.zones = vec![
+            Zone {
+                name: "Mitte".into(),
+                support: true,
+                distribution: lager,
+            },
+            Zone {
+                name: "Ost".into(),
+                support: false,
+                distribution: rechts,
+            },
+        ];
+        f.anwenden().unwrap();
+        let z = f.layout(&f.entwurf).unwrap();
+        assert_eq!(z.stellen.len(), 29);
+        assert_eq!(f.quelle.schnitt(2500), [350, 600]);
+        let payload = f.payload().unwrap();
+        assert_eq!(payload["schedule"].as_array().unwrap().len(), 29);
+        let mitte = payload["bars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["axisMm"] == 2500)
+            .unwrap();
+        assert_eq!(mitte["anchorMm"], serde_json::json!([2000., 0., 1500.]));
+        assert_eq!(mitte["locked"], true);
+        let mut s = entwurf::Stand::default();
+        s.blatt.land = "AT".into();
+        s.blatt.abstand = "190".into();
+        s.fach.hinzufuegen(f).unwrap();
+        p.aktualisiere(&s);
+        assert!(ausgabe::dokument(&p, &s, true, false).is_err());
+        s.blatt.abstand = "200".into();
+        let html = ausgabe::dokument(&p, &s, true, false).unwrap();
+        assert!(
+            html.contains("ÖNORM A 6220") && html.contains("S3 · Ost") && html.contains("B-12.02")
+        );
+        s.blatt.land = "DE".into();
+        assert!(ausgabe::dokument(&p, &s, true, false)
+            .unwrap()
+            .contains("DIN EN ISO 3766"));
     }
 }

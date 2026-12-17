@@ -9,6 +9,7 @@ use eframe::egui::*;
 #[derive(Default)]
 pub struct Ansicht {
     tab: usize,
+    zone: usize,
     auswahl: Option<i32>,
     entwurf: bool,
     winkel: f32,
@@ -61,8 +62,8 @@ impl Ansicht {
                 werte(
                     ui,
                     &[
-                        ("Feld", format!("{} mm", v.end - v.start)),
-                        ("Abstände", (z.achsen.len() - 1).to_string()),
+                        ("Träger", format!("{} mm", q.laenge())),
+                        ("Positionen", z.stellen.len().to_string()),
                         ("Entwurf", format!("{} Stück", alt.achsen.len())),
                         (
                             status,
@@ -80,29 +81,35 @@ impl Ansicht {
                 for k in &z.konflikte {
                     ui.colored_label(RED, k);
                 }
-                if self.auswahl.is_some_and(|x| !z.achsen.contains(&x)) {
+                if self.auswahl.is_some_and(|x| !z.stellen.contains_key(&x)) {
                     self.auswahl = None
                 }
                 match self.tab {
                     0 | 1 => self.zeichnen(ui, f, v, &z, &vorher),
                     2 => {
-                        let [a, b, c, d] = z.rechteck;
+                        let x = self.auswahl.unwrap_or(v.start);
+                        let (i, rect) = z.stellen[&x];
+                        let (name, _, einzeln) = f.bereich(v, i);
+                        let [a, b, c, d] = rect;
+                        ui.label(format!("{name} · Achse {x} mm · Ø {} mm", einzeln.diameter));
                         ui.label(format!(
                             "Achsenmaß {} × {} mm · R {} · Haken {}",
                             c - a,
                             d - b,
-                            v.radius.map(|x| x.to_string()).unwrap_or("offen".into()),
-                            v.hook.as_deref().unwrap_or("offen")
+                            einzeln
+                                .radius
+                                .map(|x| x.to_string())
+                                .unwrap_or("offen".into()),
+                            einzeln.hook.as_deref().unwrap_or("offen")
                         ));
-                        if let Some(len) = v.laenge(&z) {
-                            ui.label(format!("Rechnerische Achslänge einschließlich Zugabe · {len:.2} mm pro Bügel · {:.2} m im Feld",len*z.achsen.len() as f64/1000.));
+                        if let Some(len) = einzeln.mass(rect) {
+                            ui.label(format!("Rechnerische Achslänge · {len:.2} mm"));
                         } else {
                             ui.colored_label(
                                 WARNUNG,
                                 "Länge offen. Radius, Hakenform und Nettozugabe prüfen.",
                             );
                         }
-
                         band(
                             ui,
                             "Positionen und Formen · Vergleich mit dem Ausgangsstand",
@@ -142,7 +149,9 @@ impl Ansicht {
                         ));
                         ui.label(format!(
                             "Form {} · {} · {} feste Innenachsen",
-                            if f.form_id(v, &z) == f.form_id(&s.initial, &vorher) {
+                            if f.form_id(v, &z) == f.form_id(&s.initial, &vorher)
+                                && v.zones == s.initial.zones
+                            {
                                 "unverändert"
                             } else {
                                 "geändert"
@@ -156,21 +165,26 @@ impl Ansicht {
                             .max_height(155.)
                             .show(ui, |ui| {
                                 ui.horizontal_wrapped(|ui| {
-                                    for &x in &z.achsen {
-                                        let tag =
-                                            if v.locks.contains(&x) || x == v.start || x == v.end {
-                                                "fest "
-                                            } else if !vorher.achsen.contains(&x) {
-                                                "+ "
-                                            } else {
-                                                ""
-                                            };
+                                    for &x in z.stellen.keys() {
+                                        let tag = if {
+                                            let (_, lager, form) = f.bereich(v, z.stellen[&x].0);
+                                            lager
+                                                || form.locks.contains(&x)
+                                                || x == form.start
+                                                || x == form.end
+                                        } {
+                                            "fest "
+                                        } else if !vorher.achsen.contains(&x) {
+                                            "+ "
+                                        } else {
+                                            ""
+                                        };
                                         if ui
                                             .selectable_label(
                                                 self.auswahl == Some(x),
                                                 format!("{tag}{x}"),
                                             )
-                                            .on_hover_text(f.id(x, false))
+                                            .on_hover_text(f.id(x, f.bereich(v, z.stellen[&x].0).1))
                                             .clicked()
                                         {
                                             self.auswahl = Some(x);
@@ -201,11 +215,14 @@ impl Ansicht {
                 }
                 if let Some(x) = self.auswahl {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(f.id(x, false));
+                        ui.label(f.id(x, f.bereich(v, z.stellen[&x].0).1));
                         if ui.button("Alle Feldbügel").clicked() {
                             self.auswahl = None
                         }
-                        if ui.button("Als Fixpunkt vormerken").clicked() {
+                        if !f.bereich(v, z.stellen[&x].0).1
+                            && ui.button("Als Fixpunkt vormerken").clicked()
+                        {
+                            self.zone = z.stellen[&x].0.min(v.zones.len());
                             self.fix = x;
                             self.tab = 3
                         }
@@ -260,7 +277,43 @@ impl Ansicht {
         }
         ui.separator();
         let old = f.eingabe.clone();
-        let e = &mut f.eingabe;
+        let basis = &mut f.eingabe;
+        self.zone = self.zone.min(basis.zones.len());
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.zone, 0, "Feld");
+            for (i, b) in basis.zones.iter().enumerate() {
+                ui.selectable_value(&mut self.zone, i + 1, &b.name);
+            }
+            if ui.button("+ Bereich kopieren").clicked() {
+                let mut distribution = if self.zone == 0 {
+                    basis.clone()
+                } else {
+                    basis.zones[self.zone - 1].distribution.clone()
+                };
+                distribution.zones.clear();
+                distribution.locks.clear();
+                self.zone = basis.zones.len() + 1;
+                basis.zones.push(crate::fach::Zone {
+                    name: format!("Bereich {}", self.zone),
+                    support: false,
+                    distribution,
+                });
+            }
+            if self.zone > 0 && ui.button("Bereich entfernen").clicked() {
+                basis.zones.remove(self.zone - 1);
+                self.zone = 0;
+            }
+        });
+        let e = if self.zone == 0 {
+            basis
+        } else {
+            let z = &mut basis.zones[self.zone - 1];
+            ui.horizontal_wrapped(|ui| {
+                ui.add(TextEdit::singleline(&mut z.name).desired_width(140.));
+                ui.checkbox(&mut z.support, "Auflagerzone");
+            });
+            &mut z.distribution
+        };
         ui.horizontal_wrapped(|ui| {
             ui.label("Start");
             mm(ui, &mut e.start);
@@ -321,6 +374,16 @@ impl Ansicht {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                let mut gesetzt = e.anchorage.is_some();
+                if ui.checkbox(&mut gesetzt, "Verankerung je Ende").changed() {
+                    e.anchorage = gesetzt.then_some([0, 0]);
+                }
+                if let Some(a) = &mut e.anchorage {
+                    mm(ui, &mut a[0]);
+                    mm(ui, &mut a[1]);
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Innenachse");
                 mm(ui, &mut self.fix);
                 if ui.button("Fixieren").clicked() && !e.locks.contains(&self.fix) {
@@ -335,6 +398,7 @@ impl Ansicht {
             });
         }
         ui.horizontal_wrapped(|ui| {
+            let e = &mut f.eingabe;
             if ui.button("Vorschau verwerfen").clicked() {
                 *e = f.entwurf.clone()
             }
@@ -354,15 +418,16 @@ impl Ansicht {
                 }
             }
         });
-        if *e != old {
+        if f.eingabe != old {
             self.entwurf = false
         }
         export
     }
-    fn zeichnen(&mut self, ui: &mut Ui, f: &Feld, v: &Vorgabe, z: &Layout, alt: &Layout) {
+    fn zeichnen(&mut self, ui: &mut Ui, f: &Feld, v: &Vorgabe, z: &Layout, _alt: &Layout) {
         let q = &f.quelle;
         let s = &q.structure;
-        let [w, h] = q.plan.section_mm.map(|n| n as f32);
+        let selected = self.auswahl.unwrap_or(z.achsen[0]);
+        let [w, h] = q.schnitt(selected).map(|n| n as f32);
         let schnitt = self.tab == 1;
         ui.horizontal_wrapped(|ui| {
             ui.label(bold(
@@ -385,21 +450,41 @@ impl Ansicht {
             self.winkel = (self.winkel + resp.drag_delta().x / 200.).clamp(-1., 1.)
         }
         let len = q.laenge() as f32;
-        let depth = 0.65 + self.winkel * 0.3;
+        let [a, b] = q.plan.axis_mm;
+        let sin = ((b[2] - a[2]) as f32 / len).clamp(-1., 1.);
+        let cos = (1. - sin * sin).sqrt();
+        let yaw = 0.46 + self.winkel * 0.93;
+        let proj = |s: f32, x: f32, y: f32| {
+            let along = s * cos + y * sin;
+            let depth = along * yaw.sin() + x * yaw.cos();
+            vec2(
+                along * yaw.cos() - x * yaw.sin(),
+                (y * cos - s * sin) * 0.94 - depth * 0.342,
+            )
+        };
+        let mut stations = vec![0, q.laenge()];
+        stations.extend(q.plan.sections_mm.iter().map(|r| r[0]));
+        let mut ext = Rect::NOTHING;
+        for &a in &stations {
+            let [u, v] = q.schnitt(a).map(|n| n as f32);
+            for x in [0., u] {
+                for y in [0., v] {
+                    ext.extend_with(proj(a as f32, x, y).to_pos2());
+                }
+            }
+        }
         let scale = if schnitt {
-            ((r.height() - 30.) / h).min(r.width() / w)
+            ((r.height() - 38.) / h).min(r.width() / w)
         } else {
-            (r.width() / (len + w)).min((r.height() - 35.) / (h + w * 0.5 + len * 0.12))
+            (r.width() / ext.width()).min((r.height() - 35.) / ext.height())
         };
         let at = |a: i32, x: f32, y: f32| {
-            let (x, y) = (x - w / 2., y - h / 2.);
-            let a = a as f32 - len / 2.;
             r.center()
                 + scale
                     * if schnitt {
-                        vec2(x, y)
+                        vec2(x - w / 2., y - h / 2.)
                     } else {
-                        vec2(a + x * depth, y - x * 0.48 - a * 0.12)
+                        proj(a as f32, x, y) - ext.center().to_vec2()
                     }
         };
         let draw = |a: i32, rect: [f32; 4], radius: f32, color: Color32, d: f32| {
@@ -425,13 +510,9 @@ impl Ansicht {
                 Stroke::new((scale * d).max(1.25), color),
             ));
         };
-        let selected = self.auswahl.unwrap_or(z.achsen[0]);
-        for a in if schnitt {
-            vec![selected]
-        } else {
-            vec![0, q.laenge()]
-        } {
-            draw(a, [0., 0., w, h], 0., EDGE, 1.)
+        for a in if schnitt { vec![selected] } else { stations } {
+            let [u, v] = q.schnitt(a).map(|n| n as f32);
+            draw(a, [0., 0., u, v], 0., EDGE, 1.)
         }
         if !schnitt {
             for (id, von, bis) in &q.plan.exclusions_mm {
@@ -472,42 +553,41 @@ impl Ansicht {
                 );
             }
         }
-        if !schnitt {
-            for &a in &s.supports_mm {
-                draw(
-                    a,
-                    alt.rechteck,
-                    s.initial.radius.unwrap_or(0) as f32,
-                    SUB,
-                    s.initial.diameter as f32,
-                )
-            }
-        }
-        for &a in &z.achsen {
+        for (&a, &(i, rect)) in &z.stellen {
             if schnitt && a != selected {
                 continue;
             }
-            let col = if !z.konflikte.is_empty() {
+            let (_, lager, form) = f.bereich(v, i);
+            let col = if z
+                .konflikte
+                .iter()
+                .any(|k| k.contains(&format!("· {a} mm ·")))
+            {
                 RED
-            } else if self.auswahl == Some(a) || v.locks.contains(&a) {
+            } else if self.auswahl == Some(a) || form.locks.contains(&a) {
                 WARNUNG
+            } else if lager {
+                SUB
             } else {
                 TEAL
             };
             draw(
                 a,
-                z.rechteck,
-                v.radius.unwrap_or(0) as f32,
+                rect,
+                form.radius.unwrap_or(0) as f32,
                 col,
-                v.diameter as f32,
-            );
+                form.diameter as f32,
+            )
         }
         if !schnitt && resp.clicked() {
             if let Some(pt) = resp.interact_pointer_pos() {
                 self.auswahl = z
-                    .achsen
-                    .iter()
-                    .min_by_key(|&&a| ((at(a, w / 2., h / 2.).x - pt.x).abs() * 100.) as i32)
+                    .stellen
+                    .keys()
+                    .min_by_key(|&&a| {
+                        let [u, v] = q.schnitt(a);
+                        (at(a, u as f32 / 2., v as f32 / 2.).distance(pt) * 100.) as i32
+                    })
                     .copied()
             }
         }
@@ -520,7 +600,7 @@ impl Ansicht {
                 format!(
                     "{} Feldbügel · {} Auflagerbügel",
                     z.achsen.len(),
-                    s.supports_mm.len()
+                    z.stellen.len() - z.achsen.len()
                 )
             },
             sem(12.),

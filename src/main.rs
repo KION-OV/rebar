@@ -11,6 +11,7 @@ mod fach;
 mod kplan;
 mod plan;
 mod planauftrag;
+mod planblatt;
 mod profil;
 mod projekt;
 mod verlegung;
@@ -24,9 +25,13 @@ fn main() -> Result<(), String> {
     let mut grat = false;
     let mut beispiel = false;
     let mut bild = None;
+    let mut ausgabe = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
+            Some("--planblatt") => {
+                ausgabe = Some(PathBuf::from(args.next().ok_or("HTML-Dateiname fehlt.")?))
+            }
             Some("--check") => pruefen = true,
             Some("--beispiel") => beispiel = true,
             Some("--grat") => grat = true,
@@ -49,7 +54,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -83,6 +88,14 @@ fn main() -> Result<(), String> {
     } else {
         plan::Plan::neu()
     };
+    if let Some(path) = ausgabe {
+        let s = stand
+            .as_ref()
+            .ok_or("Für die direkte Ausgabe ein eigenes REBAR-Projekt laden.")?;
+        ausgabe::speichern(&path, &quelle, s, true, false)?;
+        println!("Planblatt gespeichert und geprüft · {}", path.display());
+        return Ok(());
+    }
     if pruefen {
         let d = stand.as_ref().map(|s| s.fach.clone()).unwrap_or_else(|| {
             if beispiel {

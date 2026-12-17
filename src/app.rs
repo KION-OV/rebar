@@ -253,6 +253,10 @@ impl App {
             return;
         }
         if let Some(f) = &mut self.stand.fach.feld {
+            if let Err(e) = self.stand.blatt.sperre(f, &f.eingabe) {
+                self.melden(e, true);
+                return;
+            }
             if let Err(e) = f.anwenden() {
                 self.melden(e, true);
                 return;
@@ -1593,6 +1597,21 @@ impl App {
             });
             if alt.name != self.stand.name {
                 self.merke(alt, "Projektname")
+            }
+        }
+        ui.collapsing(
+            "Planblatt · Deutschland / Österreich und Prüfvorgaben",
+            |ui| {
+                let alt = self.stand.clone();
+                self.stand.blatt.ui(ui);
+                self.merke(alt, "Planblatt")
+            },
+        );
+        if let Some(f) = &self.stand.fach.feld {
+            if let Ok(z) = f.layout(&f.eingabe) {
+                for konflikt in self.stand.blatt.pruefen(f, &f.eingabe, &z).iter().take(5) {
+                    ui.colored_label(RED, konflikt);
+                }
             }
         }
         if self.stand.fach.formular.is_some() {

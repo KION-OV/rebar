@@ -32,13 +32,26 @@ pub struct Traeger {
     pub release: String,
     pub axis_mm: [[i32; 3]; 2],
     pub section_mm: [i32; 2],
+    #[serde(default)]
+    pub sections_mm: Vec<[i32; 3]>,
     pub cover_mm: [i32; 6],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclusions_mm: Vec<(String, i32, i32)>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Zone {
+    pub name: String,
+    pub support: bool,
+    pub distribution: Vorgabe,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Vorgabe {
+    #[serde(default)]
+    pub zones: Vec<Zone>,
+    #[serde(default)]
+    pub anchorage: Option<[i32; 2]>,
     pub start: i32,
     pub end: i32,
     pub spacing: String,
@@ -64,6 +77,8 @@ pub struct Bemessung {
     pub status: String,
     pub axis_m: [[f64; 3]; 2],
     pub section_m: [f64; 2],
+    #[serde(default)]
+    pub sections_m: Vec<[f64; 3]>,
     pub release: Option<String>,
     pub mark: String,
     pub longitudinal_mm: Vec<(String, i32, i32, i32)>,
@@ -138,10 +153,24 @@ impl Fach {
     }
 }
 impl Quelle {
+    pub fn schnitt(&self, x: i32) -> [i32; 2] {
+        let [w, h] = self.plan.section_mm;
+        let mut last = [0, w, h];
+        for &[a, b, c] in &self.plan.sections_mm {
+            if x <= a {
+                let t = (x - last[0]) as f64 / (a - last[0]) as f64;
+                let wert = |u: i32, v: i32| (u as f64 + t * (v - u) as f64).round() as i32;
+                return [wert(last[1], b), wert(last[2], c)];
+            }
+            last = [a, b, c]
+        }
+        [last[1], last[2]]
+    }
     pub fn laenge(&self) -> i32 {
         let [a, b] = self.plan.axis_mm;
         (b[0] as f64 - a[0] as f64)
             .hypot(b[1] as f64 - a[1] as f64)
+            .hypot(b[2] as f64 - a[2] as f64)
             .round() as i32
     }
     pub fn pruefen(&self, p: &Plan) -> Ergebnis<()> {
@@ -240,6 +269,25 @@ impl Quelle {
                     .into(),
             );
         }
+        let mut last = 0;
+        if t.sections_mm.len() > 128 || s.sections_m.len() != t.sections_mm.len() {
+            return Err("PLAN- und STRUCT-Querschnittsstationen abgleichen.".into());
+        }
+        for (station, metres) in t.sections_mm.iter().zip(&s.sections_m) {
+            let [x, w, h] = *station;
+            if x <= last
+                || x > self.laenge()
+                || !(1..=10000).contains(&w)
+                || !(1..=10000).contains(&h)
+                || station
+                    .iter()
+                    .zip(metres)
+                    .any(|(n, m)| (*n as f64 - m * 1000.).abs() > 1e-6)
+            {
+                return Err("Querschnittsstationen oder STRUCT-Bezug ungültig.".into());
+            }
+            last = x;
+        }
         let [w, h] = t.section_mm;
         if !p.eigen() {
             let obj = &p.teile[p.index(&t.member_id).ok_or("Träger fehlt im Modell.")?];
@@ -252,7 +300,10 @@ impl Quelle {
                 ]
                 .iter()
                 .any(|(x, m)| (*x as f64 - m * 1000.).abs() > 0.50001)
-                || (obj.laenge() * 1000. - self.laenge() as f64).abs() > 0.50001
+                || (obj.laenge() * 1000.
+                    - (b[0] as f64 - a[0] as f64).hypot(b[1] as f64 - a[1] as f64))
+                .abs()
+                    > 0.50001
                 || (obj.art == "Träger"
                     && ((obj.dicke * 1000. - w as f64).abs() > 0.5
                         || (obj.hoehe * 1000. - h as f64).abs() > 0.5))
@@ -261,7 +312,7 @@ impl Quelle {
             }
         }
         if a.iter().chain(&b).any(|x| x.unsigned_abs() > 100_000_000)
-            || a[2] != b[2]
+            || a[..2] == b[..2]
             || !(1..=100_000).contains(&self.laenge())
             || ![w, h].iter().all(|x| (1..=10000).contains(x))
             || t.cover_mm.iter().any(|x| !(0..=10000).contains(x))
@@ -322,6 +373,7 @@ impl Vorgabe {
             &self.hook,
             &self.steel,
             self.zugabe,
+            self.anchorage,
         ))
         .unwrap();
         format!("{:x}", Sha256::digest(bytes))
@@ -331,13 +383,14 @@ impl Vorgabe {
 pub struct Layout {
     pub achsen: Vec<i32>,
     pub rechteck: [f32; 4],
+    pub stellen: std::collections::BTreeMap<i32, (usize, [f32; 4])>,
     pub konflikte: Vec<String>,
 }
 impl Feld {
-    pub fn layout(&self, v: &Vorgabe) -> Ergebnis<Layout> {
+    fn teilen(&self, v: &Vorgabe) -> Ergebnis<Vec<i32>> {
         let q = &self.quelle;
-        let [w, h] = q.plan.section_mm;
-        let [l, r, o, u, a, b] = q.plan.cover_mm;
+
+        let [_, _, _, _, a, b] = q.plan.cover_mm;
         let d = v.diameter;
         if !(1..=100).contains(&d)
             || !(-10000..=10000).contains(&v.shift)
@@ -381,26 +434,14 @@ impl Feld {
         if achsen.windows(2).any(|p| p[1] - p[0] < d) {
             return Err("Bügel im Feld überschneiden sich.".into());
         }
-        let alt = &q.structure.initial;
-        let ad = alt.diameter;
-        if !(1..=100).contains(&ad) {
-            return Err("Auflagerdurchmesser prüfen.".into());
-        }
-        let mut lager = q.structure.supports_mm.clone();
-        lager.sort();
-        if lager
-            .windows(2)
-            .any(|x| x[1] as i64 - (x[0] as i64) < ad as i64)
-            || lager.iter().any(|&x| {
-                x < a + (ad + 1) / 2
-                    || x > q.laenge() - b - (ad + 1) / 2
-                    || (x > v.start - (ad + d + 1) / 2 && x < v.end + (ad + d + 1) / 2)
-            })
-        {
-            return Err(
-                "Der Bereich berührt gesperrte Auflagerbügel oder die Stirndeckung.".into(),
-            );
-        }
+        Ok(achsen)
+    }
+    fn schnitt(&self, v: &Vorgabe, station: i32) -> Ergebnis<Layout> {
+        let q = &self.quelle;
+        let [w, h] = q.schnitt(station);
+        let [l, r, o, u, _, _] = q.plan.cover_mm;
+        let d = v.diameter;
+        let achsen = vec![station];
         let half = d as f32 / 2.;
         let [x0, y0, x1, y1] = [
             (l + v.shift) as f32 + half,
@@ -418,7 +459,7 @@ impl Feld {
         }
         let mut konflikte = vec![];
         for (kennung, von, bis) in &q.plan.exclusions_mm {
-            for (achsen, durchmesser, zone) in [(&achsen, d, "Feld"), (&lager, ad, "Auflager")] {
+            for (achsen, durchmesser, zone) in [(&achsen, d, "Bügel")] {
                 let mut hit = achsen
                     .iter()
                     .filter(|&&x| 2 * x + durchmesser > 2 * von && 2 * x - durchmesser < 2 * bis);
@@ -463,23 +504,147 @@ impl Feld {
             let dist = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
             if dist.abs() < half + *diam as f32 / 2. {
                 konflikte.push(format!(
-                    "{} ↔ {id} · Kollision an allen {} Feldachsen",
-                    q.structure.mark,
-                    achsen.len()
+                    "{} ↔ {id} · Kollision bei {} mm",
+                    q.structure.mark, station
                 ))
             }
         }
         Ok(Layout {
             achsen,
+            stellen: Default::default(),
             rechteck: [x0, y0, x1, y1],
             konflikte,
         })
+    }
+    pub fn layout(&self, v: &Vorgabe) -> Ergebnis<Layout> {
+        let q = &self.quelle;
+        let mut z = Layout {
+            achsen: vec![],
+            konflikte: vec![],
+            rechteck: [0.; 4],
+            stellen: Default::default(),
+        };
+        if v.zones.len() > 64 {
+            return Err("Maximal 64 zusätzliche Bereiche.".into());
+        }
+        let mut ranges = vec![];
+        let mut namen = BTreeSet::from(["Feld", "Auflager"]);
+        for i in 0..=v.zones.len() {
+            let (name, _, form) = self.bereich(v, i);
+            if i > 0
+                && (!form.zones.is_empty()
+                    || name.trim().is_empty()
+                    || name.len() > 80
+                    || !namen.insert(name))
+            {
+                return Err("Eindeutigen Bereichsnamen ohne Unterbereiche wählen.".into());
+            }
+            if form
+                .anchorage
+                .is_some_and(|a| a.iter().any(|n| !(0..=100000).contains(n)))
+            {
+                return Err("Verankerungslängen prüfen.".into());
+            }
+            let xs = self.teilen(form).map_err(|e| format!("{name} · {e}"))?;
+            if ranges.iter().any(|&(a, b)| form.start < b && form.end > a) {
+                return Err(format!("{name} überlappt einen anderen Bereich."));
+            }
+            ranges.push((form.start, form.end));
+            for x in xs {
+                if let Some(&(j, _)) = z.stellen.get(&x) {
+                    if self.bereich(v, j).2.form() != form.form()
+                        || self.bereich(v, j).2.shift != form.shift
+                    {
+                        return Err(format!("Unterschiedliche Randbügel bei {x} mm."));
+                    }
+                    if !self.bereich(v, i).1 {
+                        continue;
+                    }
+                }
+                z.stellen.insert(x, (i, [0.; 4]));
+            }
+            if z.stellen.len() > 5000 {
+                return Err("Mehr als 5000 Positionen.".into());
+            }
+        }
+        let d = q.structure.initial.diameter;
+        if !(1..=100).contains(&d) || q.structure.initial.shift.unsigned_abs() > 10000 {
+            return Err("Auflagerdurchmesser oder Versatz prüfen.".into());
+        }
+        for &x in &q.structure.supports_mm {
+            if x < q.plan.cover_mm[4] + (d + 1) / 2
+                || x > q.laenge() - q.plan.cover_mm[5] - (d + 1) / 2
+                || ranges.iter().any(|&(a, b)| x >= a && x <= b)
+            {
+                return Err(format!(
+                    "Auflagerachse {x} mm liegt im Verlegebereich oder außerhalb der Deckung."
+                ));
+            }
+            z.stellen.insert(x, (usize::MAX, [0.; 4]));
+        }
+        let mut ende = 0;
+        for station in q
+            .plan
+            .sections_mm
+            .iter()
+            .map(|n| n[0])
+            .chain([0, q.laenge()])
+        {
+            let [w, h] = q.schnitt(station);
+            let [l, r, o, u, _, _] = q.plan.cover_mm;
+            for (id, x, y, d) in &q.structure.longitudinal_mm {
+                if [x - l, w - r - x, y - o, h - u - y]
+                    .iter()
+                    .any(|n| 2 * n < *d)
+                {
+                    z.konflikte.push(format!(
+                        "Station {station} mm · Deckung {id} unterschritten"
+                    ));
+                    break;
+                }
+            }
+        }
+        for (&x, (i, rect)) in &mut z.stellen {
+            let (name, lager, form) = self.bereich(v, *i);
+            if 2 * x - form.diameter < ende {
+                return Err(format!("Bügel überschneiden sich bei {x} mm."));
+            }
+            ende = 2 * x + form.diameter;
+            let einzel = self
+                .schnitt(form, x)
+                .map_err(|e| format!("{name} bei {x} mm · {e}"))?;
+            *rect = einzel.rechteck;
+            if !lager {
+                z.achsen.push(x)
+            }
+            for k in einzel.konflikte {
+                if z.konflikte.len() < 12 {
+                    z.konflikte.push(format!("{name} · {x} mm · {k}"))
+                }
+            }
+        }
+        if z.achsen.is_empty() {
+            return Err("Keine freie Feldachse.".into());
+        }
+        z.rechteck = z.stellen[&v.start].1;
+        Ok(z)
+    }
+    pub fn bereich<'a>(&'a self, v: &'a Vorgabe, i: usize) -> (&'a str, bool, &'a Vorgabe) {
+        match i {
+            0 => ("Feld", false, v),
+            usize::MAX => ("Auflager", true, &self.quelle.structure.initial),
+            _ => {
+                let b = &v.zones[i - 1];
+                (&b.name, b.support, &b.distribution)
+            }
+        }
     }
     pub fn empfehlung(&self) -> String {
         let v = &self.eingabe;
         match self.layout(v){
             Err(e)=>e,
             Ok(z) if !z.konflikte.is_empty()=>z.konflikte.join("\n"),
+            Ok(z) if !v.zones.is_empty()=>format!("{} · {} Bereiche, {} Feldbügel, {} Auflagerbügel. Gemeinsame Randachsen zählen einmal.",self.quelle.plan.member_id,1+v.zones.len(),z.achsen.len(),z.stellen.len()-z.achsen.len()),
             Ok(z)=>format!("{} · {}–{} mm, {} {}. Mit beiden Randbügeln ergeben {} Abstände {} Bügel. {} Fixierungen und {} Auflagerbügel bleiben erhalten.",self.quelle.plan.member_id,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},v.spacing,z.achsen.len()-1,z.achsen.len(),v.locks.len(),self.quelle.structure.supports_mm.len())
         }
     }
@@ -611,37 +776,54 @@ impl Feld {
         if !z.konflikte.is_empty() {
             return Err(z.konflikte.join("\n"));
         }
-        let alt = self.layout(&s.initial)?;
-        if !s.supports_mm.is_empty() && alt.konflikte.iter().any(|k| !k.contains(" · Feld bei ")) {
-            return Err("Auflagergeometrie prüfen.".into());
-        }
         let mut bars = vec![];
         let mut rows = vec![];
-        for (lager, achsen, form, layout) in [
-            (false, &z.achsen, v, &z),
-            (true, &s.supports_mm, &s.initial, &alt),
-        ] {
-            if achsen.is_empty() {
-                continue;
-            }
-            let shape = self.form_id(form, layout);
+        let mut gruppen = std::collections::BTreeMap::new();
+        for (&x, &(i, rect)) in &z.stellen {
+            let key = (i, rect.map(|a| (a * 2.) as i32));
+            gruppen.entry(key).or_insert_with(Vec::new).push(x);
+        }
+        let mut formen = std::collections::BTreeMap::new();
+        let verschieden = gruppen
+            .keys()
+            .map(|(i, rect)| (*rect, self.bereich(v, *i).2.form()))
+            .collect::<BTreeSet<_>>()
+            .len()
+            > 1;
+        for ((i, rect), xs) in gruppen {
+            let (name, lager, form) = self.bereich(v, i);
+            let mut form = form.clone();
+            form.zones.clear();
+            let layout = Layout {
+                rechteck: rect.map(|a| a as f32 / 2.),
+                achsen: xs,
+                stellen: Default::default(),
+                konflikte: vec![],
+            };
+            let shape = self.form_id(&form, &layout);
+            let nr = formen.len() + 1;
+            let index = formen.entry(shape.clone()).or_insert(nr);
+            let mark = if verschieden {
+                format!("{}.{:02}", s.mark, *index)
+            } else {
+                s.mark.clone()
+            };
             let mut ids = vec![];
-            for &x in achsen {
+            for &x in &layout.achsen {
                 let id = self.id(x, lager);
                 let [a, b] = q.plan.axis_mm;
-                let norm = ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64);
-                let xyz = [
-                    a[0] as f64 + (b[0] - a[0]) as f64 * x as f64 / norm,
-                    a[1] as f64 + (b[1] - a[1]) as f64 * x as f64 / norm,
-                    a[2] as f64,
-                ];
-                bars.push(json!({"guid":id,"anchorMm":xyz,"projectId":r.project_id,"modelId":r.model_id,"axisMm":x,"shapeId":shape,"memberId":q.plan.member_id,"objectVersion":q.plan.object_version,"revision":r.revision_id,"snapshotHash":r.snapshot_hash,"designRevision":s.design_revision,"sourceDistribution":r.operation_id,"locked":lager||form.locks.contains(&x)||x==form.start||x==form.end}));
+                let norm = ((b[0] - a[0]) as f64)
+                    .hypot((b[1] - a[1]) as f64)
+                    .hypot((b[2] - a[2]) as f64);
+                let xyz: [f64; 3] =
+                    std::array::from_fn(|k| a[k] as f64 + (b[k] - a[k]) as f64 * x as f64 / norm);
+                bars.push(json!({"guid":id,"mark":mark,"anchorMm":xyz,"projectId":r.project_id,"modelId":r.model_id,"axisMm":x,"shapeId":shape,"memberId":q.plan.member_id,"objectVersion":q.plan.object_version,"revision":r.revision_id,"snapshotHash":r.snapshot_hash,"designRevision":s.design_revision,"sourceDistribution":r.operation_id,"locked":lager||form.locks.contains(&x)||x==form.start||x==form.end}));
                 ids.push(id)
             }
-            rows.push(json!({"mark":s.mark,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(layout),"lengthUnit":"mm"}))
+            rows.push(json!({"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
         }
         Ok(
-            json!({"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
+            json!({"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
         )
     }
 }

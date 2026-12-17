@@ -14,6 +14,7 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Werkzeug {
     tool: String,
+    area: Option<String>,
     reason: String,
     spacing: Option<String>,
     maximum: Option<bool>,
@@ -31,6 +32,20 @@ fn anwenden(f: &Feld, antwort: &str) -> Result<(Vorgabe, String), String> {
     let mut v = f.eingabe.clone();
     match w.tool.as_str() {
         "layoutLinks" => {
+            let v = match w.area.as_deref() {
+                Some(name) if name != "Feld" => {
+                    &mut v
+                        .zones
+                        .iter_mut()
+                        .find(|b| b.name == name && !b.support)
+                        .ok_or("Feld fehlt oder ist als Auflager geschützt.")?
+                        .distribution
+                }
+                None if !v.zones.is_empty() => {
+                    return Err("Bereich für die Korrektur benennen.".into())
+                }
+                _ => &mut v,
+            };
             if let Some(x) = w.start {
                 v.start = x
             }
@@ -138,9 +153,9 @@ impl Astra {
         if !self.aktiv || self.modell.trim().is_empty() || self.frage.trim().is_empty() {
             return Err("Lokales Modell bestätigen und Auftrag eingeben.".into());
         }
-        let sys="Du bist Astra in REBAR. Antworte nur als JSON-Objekt mit tool (layoutLinks für Vorschlag oder inspectLinks für Prüfung), reason (kurze deutsche Begründung), optional spacing (ganze Zahl mit Einheit mm oder cm), maximum (bool), start und end (ganze mm), fix oder loesen (ein Zeitpunkt als Achse in mm). Sende nur ausdrücklich gewünschte Änderungen. Alle 15 cm bedeutet exakt, höchstens bedeutet maximum=true. Keine eigenen Bemessungswerte, Freigaben oder Aussagen über bereits ausgeführte Aktionen. Unklare Vorgaben mit inspectLinks klären.";
+        let sys="Du bist Astra in REBAR. Antworte nur als JSON-Objekt mit tool (layoutLinks für Vorschlag oder inspectLinks für Prüfung), reason (kurze deutsche Begründung), bei mehreren Bereichen zwingend area mit dem exakten Feldnamen (erstes Feld heißt Feld). Auflager bleiben gesperrt. Optional spacing (ganze Zahl mit Einheit mm oder cm), maximum (bool), start und end (ganze mm), fix oder loesen (ein Zeitpunkt als Achse in mm). Sende nur ausdrücklich gewünschte Änderungen. Alle 15 cm bedeutet exakt, höchstens bedeutet maximum=true. Keine eigenen Bemessungswerte, Freigaben oder Aussagen über bereits ausgeführte Aktionen. Unklare Vorgaben mit inspectLinks klären.";
         let s = &f.quelle.structure;
-        let context = json!({"question":self.frage,"current":f.eingabe,"accepted":f.entwurf,"lengthMm":f.quelle.laenge(),"sectionMm":f.quelle.plan.section_mm,"coverMm":f.quelle.plan.cover_mm,"lockedSupportsMm":s.supports_mm,"localValidation":f.layout(&f.eingabe).map(|z|json!({"axes":z.achsen,"conflicts":z.konflikte})).unwrap_or_else(|e|json!({"error":e}))});
+        let context = json!({"question":self.frage,"current":f.eingabe,"accepted":f.entwurf,"lengthMm":f.quelle.laenge(),"stations":f.quelle.plan.sections_mm,"exclusions":f.quelle.plan.exclusions_mm,"sectionMm":f.quelle.plan.section_mm,"coverMm":f.quelle.plan.cover_mm,"lockedSupportsMm":s.supports_mm,"localValidation":f.layout(&f.eingabe).map(|z|json!({"axes":z.achsen,"conflicts":z.konflikte})).unwrap_or_else(|e|json!({"error":e}))});
         let body = json!({"model":self.modell,"messages":[{"role":"system","content":sys},{"role":"user","content":context.to_string()}],"temperature":0,"max_tokens":450,"stream":false,"response_format":{"type":"json_object"}});
         let (tx, rx) = mpsc::channel();
         let c = ui.ctx().clone();

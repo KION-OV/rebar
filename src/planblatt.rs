@@ -1,0 +1,185 @@
+use crate::fach::{Feld, Layout, Vorgabe};
+use eframe::egui::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Serialize, Deserialize, PartialEq, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Blatt {
+    pub land: String,
+    pub bundesland: String,
+    pub grundlage: String,
+    pub beton: String,
+    pub exposition: String,
+    pub nummer: String,
+    pub index: String,
+    pub datum: String,
+    pub zeichner: String,
+    pub pruefer: String,
+    pub deckung: String,
+    pub abstand: String,
+    pub licht: String,
+    pub rolle: String,
+    pub anker: String,
+    pub anschluss: String,
+    pub stoss: String,
+    pub hinweis: String,
+}
+impl Blatt {
+    pub fn bezug(&self) -> &'static str {
+        match self.land.as_str() {
+            "DE" => "DIN EN ISO 3766 · Landes-VV TB und Nationalen Anhang prüfen",
+            "AT" => {
+                "ÖNORM EN ISO 3766 · ÖNORM A 6220 · Landesrecht und nationale Ergänzungen prüfen"
+            }
+            _ => "Land und Regelwerksstand offen",
+        }
+    }
+    pub fn daten(&self) -> [(&'static str, &str); 18] {
+        [
+            ("Land", &self.land),
+            ("Bundesland", &self.bundesland),
+            ("Regelwerk und Ausgabe", &self.grundlage),
+            ("Beton", &self.beton),
+            ("Exposition", &self.exposition),
+            ("Plannummer", &self.nummer),
+            ("Index", &self.index),
+            ("Datum", &self.datum),
+            ("Bearbeitung", &self.zeichner),
+            ("Prüfperson", &self.pruefer),
+            ("Sollüberdeckung ≥ mm", &self.deckung),
+            ("Bügelabstand ≤ mm", &self.abstand),
+            ("Lichter Abstand parallel ≥ mm", &self.licht),
+            ("Biegerolle Ø ≥ mm", &self.rolle),
+            ("Verankerung je Ende ≥ mm", &self.anker),
+            ("Anschlussdetail", &self.anschluss),
+            ("Stoß / Übergreifung", &self.stoss),
+            ("Hinweise", &self.hinweis),
+        ]
+    }
+    pub fn ui(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (code, name) in [("", "Offen"), ("DE", "Deutschland"), ("AT", "Österreich")] {
+                if ui.selectable_label(self.land == code, name).clicked() && self.land != code {
+                    self.land = code.into();
+                    self.bundesland.clear();
+                    self.grundlage.clear();
+                    self.deckung.clear();
+                    self.abstand.clear();
+                    self.licht.clear();
+                    self.rolle.clear();
+                    self.anker.clear();
+                }
+            }
+        });
+        ui.label(self.bezug());
+        ui.label("Prüfwerte aus dem Projekt übernehmen. Ein Länderwechsel leert die regionalen Angaben und Prüfwerte.");
+        let labels = self.daten().map(|(n, _)| n);
+        for (i, s) in [
+            &mut self.bundesland,
+            &mut self.grundlage,
+            &mut self.beton,
+            &mut self.exposition,
+            &mut self.nummer,
+            &mut self.index,
+            &mut self.datum,
+            &mut self.zeichner,
+            &mut self.pruefer,
+            &mut self.deckung,
+            &mut self.abstand,
+            &mut self.licht,
+            &mut self.rolle,
+            &mut self.anker,
+            &mut self.anschluss,
+            &mut self.stoss,
+            &mut self.hinweis,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_sized([220., 22.], Label::new(labels[i + 1]).halign(Align::Min));
+                ui.add(
+                    TextEdit::singleline(s)
+                        .desired_width(230.)
+                        .hint_text("offen")
+                        .char_limit(180),
+                );
+            });
+        }
+    }
+    pub fn pruefen(&self, f: &Feld, v: &Vorgabe, z: &Layout) -> Vec<String> {
+        let mut fehler = vec![];
+        let mut wert = |s: &str, t: &str| {
+            if s.trim().is_empty() {
+                return None;
+            }
+            let n = s
+                .trim()
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite() && *x > 0.);
+            if n.is_none() {
+                fehler.push(format!("{t} · positiven Wert angeben."))
+            }
+            n
+        };
+        let deck = wert(&self.deckung, "Deckung");
+        let ab = wert(&self.abstand, "Achsabstand");
+        let licht = wert(&self.licht, "Lichter Abstand");
+        let rolle = wert(&self.rolle, "Biegerolle");
+        let anker = wert(&self.anker, "Verankerung");
+        if deck.is_some_and(|n| f.quelle.plan.cover_mm.iter().any(|d| (*d as f64) < n)) {
+            fehler.push("Eine Deckungsangabe unterschreitet den Projektwert.".into())
+        }
+        let mut prev = None;
+        for (&x, &(i, _)) in &z.stellen {
+            let (name, _, form) = f.bereich(v, i);
+            if let Some((a, d)) = prev {
+                if ab.is_some_and(|n| (x - a) as f64 > n) {
+                    fehler.push(format!("{a}–{x} mm · Achsabstand über Projektwert."))
+                }
+                if licht.is_some_and(|n| ((x - a) as f64) - ((d + form.diameter) as f64) / 2. < n) {
+                    fehler.push(format!("{a}–{x} mm · lichte Weite zu klein."))
+                }
+            }
+            prev = Some((x, form.diameter));
+            if rolle.is_some_and(|n| {
+                form.radius
+                    .is_none_or(|r| ((2 * r - form.diameter) as f64) < n)
+            }) {
+                fehler.push(format!(
+                    "{name} · Biegerollendurchmesser offen oder zu klein."
+                ))
+            }
+            if anker.is_some_and(|n| {
+                form.anchorage
+                    .is_none_or(|a| a.iter().any(|d| (*d as f64) < n))
+            }) {
+                fehler.push(format!("{name} · Verankerung offen oder zu kurz."))
+            }
+            if fehler.len() > 20 {
+                break;
+            }
+        }
+        if let Some(min) = licht {
+            for (i, (id, x, y, d)) in f.quelle.structure.longitudinal_mm.iter().enumerate() {
+                for (k, a, b, e) in &f.quelle.structure.longitudinal_mm[..i] {
+                    if ((x - a) as f64).hypot((y - b) as f64) - ((d + e) as f64) / 2. < min {
+                        fehler.push(format!("{id} ↔ {k} · lichte Weite zu klein."))
+                    }
+                }
+            }
+        }
+        fehler.sort();
+        fehler.dedup();
+        fehler
+    }
+    pub fn sperre(&self, f: &Feld, v: &Vorgabe) -> Result<(), String> {
+        let z = f.layout(v)?;
+        if let Some(e) = self.pruefen(f, v, &z).first() {
+            return Err(e.clone());
+        }
+        Ok(())
+    }
+}
