@@ -1,8 +1,8 @@
 //! OpenAI-kompatibler lokaler Inferenzserver. Keine URLs, Plugins oder
 //! Dateipfade aus Modellantworten übernehmen.
+use crate::auftrag::Auftrag;
 use crate::fach::{Feld, Vorgabe};
 use eframe::egui::*;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     io::Write,
@@ -10,72 +10,26 @@ use std::{
     sync::mpsc,
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Werkzeug {
-    tool: String,
-    area: Option<String>,
-    reason: String,
-    spacing: Option<String>,
-    maximum: Option<bool>,
-    start: Option<i32>,
-    end: Option<i32>,
-    fix: Option<i32>,
-    loesen: Option<i32>,
-}
-fn anwenden(f: &Feld, antwort: &str) -> Result<(Vorgabe, String), String> {
-    let w: Werkzeug =
-        serde_json::from_str(antwort).map_err(|e| format!("Ungültiger Werkzeugaufruf. {e}"))?;
-    if w.reason.trim().is_empty() || w.reason.len() > 1200 {
-        return Err("Begründung fehlt oder ist zu lang.".into());
+fn anwenden(f: &Feld, auftrag: &Auftrag, antwort: &str) -> Result<(Vorgabe, String), String> {
+    let mut w: Value = serde_json::from_str(antwort)
+        .map_err(|_| "Keine lesbare Werkzeugantwort. Auftrag bitte präzisieren.")?;
+    let obj = w.as_object_mut().ok_or("Ungültige Werkzeugantwort.")?;
+    let reason = obj
+        .remove("reason")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .filter(|v| !v.trim().is_empty() && v.len() <= 800)
+        .ok_or("Begründung fehlt oder ist zu lang.")?;
+    let decision = obj.remove("decision");
+    if decision.as_ref().and_then(Value::as_str) == Some("clarify") {
+        return Err(format!("Rückfrage des Modells · {reason}"));
     }
-    let mut v = f.eingabe.clone();
-    match w.tool.as_str() {
-        "layoutLinks" => {
-            let v = match w.area.as_deref() {
-                Some(name) if name != "Feld" => {
-                    &mut v
-                        .zones
-                        .iter_mut()
-                        .find(|b| b.name == name && !b.support)
-                        .ok_or("Feld fehlt oder ist als Auflager geschützt.")?
-                        .distribution
-                }
-                None if !v.zones.is_empty() => {
-                    return Err("Bereich für die Korrektur benennen.".into())
-                }
-                _ => &mut v,
-            };
-            if let Some(x) = w.start {
-                v.start = x
-            }
-            if let Some(x) = w.end {
-                v.end = x
-            }
-            if let Some(x) = w.spacing {
-                v.spacing = x
-            }
-            if let Some(x) = w.maximum {
-                v.maximum = x
-            }
-            if let Some(x) = w.fix {
-                if !v.locks.contains(&x) {
-                    v.locks.push(x);
-                    v.locks.sort()
-                }
-            }
-            if let Some(x) = w.loesen {
-                v.locks.retain(|n| *n != x)
-            }
-        }
-        "inspectLinks" => {}
-        _ => return Err("Unbekanntes Werkzeug. Keine Änderung.".into()),
+    if decision != Some(json!("confirm")) || w != auftrag.parameter() {
+        return Err(format!(
+            "Antwort weicht vom Auftrag ab. Bitte Ziel und Maß prüfen · {}",
+            auftrag.beschreibung()
+        ));
     }
-    let z = f.layout(&v)?;
-    if !z.konflikte.is_empty() {
-        return Err(z.konflikte.join("\n"));
-    }
-    Ok((v, w.reason))
+    Ok((auftrag.vorschau(f)?, reason))
 }
 fn senden(port: u16, body: Value) -> Result<String, String> {
     let mut cmd = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
@@ -132,7 +86,8 @@ pub struct Astra {
     modell: String,
     frage: String,
     aktiv: bool,
-    lauf: Option<(Feld, mpsc::Receiver<Antwort>)>,
+    lauf: Option<(Feld, String, Auftrag, mpsc::Receiver<Antwort>)>,
+    angebot: Option<(Feld, String, Vorgabe)>,
     info: String,
 }
 impl Astra {
@@ -143,7 +98,7 @@ impl Astra {
             ..Default::default()
         }
     }
-    fn anfrage(&self, f: &Feld) -> Result<(u16, Value), String> {
+    fn anfrage(&self, f: &Feld) -> Result<(u16, Value, Auftrag), String> {
         let port = self
             .port
             .parse::<u16>()
@@ -153,33 +108,31 @@ impl Astra {
         if !self.aktiv || self.modell.trim().is_empty() || self.frage.trim().is_empty() {
             return Err("Lokales Modell bestätigen und Auftrag eingeben.".into());
         }
-        let sys="Du bist Astra in REBAR. Antworte nur als JSON-Objekt mit tool (layoutLinks für Vorschlag oder inspectLinks für Prüfung), reason (deutsche Begründung bis 12 Wörter), bei mehreren Bereichen zwingend area mit dem exakten Feldnamen (erstes Feld heißt Feld). Auflager bleiben gesperrt. Optional spacing (ganze Zahl mit Einheit mm oder cm), maximum (bool), start und end (ganze mm), fix oder loesen (Achse in mm). Sende nur ausdrücklich gewünschte Änderungen. Alle 15 cm bedeutet exakt, höchstens bedeutet maximum=true. Keine eigenen Bemessungswerte, Freigaben oder Aussagen über bereits ausgeführte Aktionen. Unklare Vorgaben mit inspectLinks klären.";
-        let zones = |v: &Vorgabe| {
-            (0..=v.zones.len()).map(|i|{
-            let (area,locked,b)=f.bereich(v,i);
-            json!({"area":area,"locked":locked,"start":b.start,"end":b.end,"spacing":b.spacing,"maximum":b.maximum,"fixed":b.locks})
-        }).collect::<Vec<_>>()
-        };
-        let context = json!({"question":self.frage,"current":zones(&f.eingabe),"accepted":zones(&f.entwurf),"lengthMm":f.quelle.laenge(),"supportAxesMm":f.quelle.structure.supports_mm});
-        let mut body = json!({"model":self.modell,"messages":[{"role":"system","content":sys},{"role":"user","content":context.to_string()}],"temperature":0,"max_tokens":180,"stream":false,"response_format":{"type":"json_object"}});
+        let auftrag = Auftrag::lesen(f, &self.frage)?;
+        let v = auftrag.vorschau(f)?;
+        let (_, _, b) = f.bereich(&f.eingabe, auftrag.index);
+        let sys="Prüfe, ob die vorgeschlagene Aktion der deutschen Anweisung entspricht. Nur ein JSON-Objekt. Übernimm die Schlüssel und Werte aus candidate unverändert, Maße in mm. Ergänze decision (confirm bei Übereinstimmung, sonst clarify) und reason (kurze deutsche Begründung oder Rückfrage). Keine weiteren Schlüssel. Keine Freigabe.";
+        let a = f.bereich(&v, auftrag.index).2;
+        let count = f
+            .layout(&v)
+            .ok()
+            .map(|z| z.stellen.range(a.start..=a.end).count());
+        let context = json!({"question":self.frage,"candidate":auftrag.parameter(),"current":{"start":b.start,"end":b.end,"spacing":b.spacing,"maximum":b.maximum,"locks":b.locks},"fieldBars":count});
+        let mut body = json!({"model":self.modell,"messages":[{"role":"system","content":sys},{"role":"user","content":context.to_string()}],"temperature":0,"max_tokens":160,"stream":false,"response_format":{"type":"json_object"}});
         if self.modell == "grat" {
             body["chat_template_kwargs"] = json!({"enable_thinking":false});
-            body["response_format"]["schema"] = json!({"type":"object","properties":{
-                "tool":{"type":"string","enum":["layoutLinks","inspectLinks"]},"reason":{"type":"string"},"area":{"type":"string"},"spacing":{"type":"string"},"maximum":{"type":"boolean"},"start":{"type":"integer"},"end":{"type":"integer"},"fix":{"type":"integer"},"loesen":{"type":"integer"}
-            },"required":["tool","reason"],"additionalProperties":false});
+            body["response_format"]["schema"] = auftrag.schema();
         }
-        Ok((port, body))
+        Ok((port, body, auftrag))
     }
     pub fn probe() -> Result<(), String> {
         let f = crate::fach::Fach::beispiel().feld.unwrap();
         let client=Self{aktiv:true,frage:"Ändere ausschließlich den Abstand im Feld auf exakt 120 mm. Behalte beide Randachsen.".into(),..Self::neu()};
-        let (port, body) = client.anfrage(&f)?;
-        let (v, reason) = anwenden(&f, &senden(port, body)?)?;
+        let (port, body, auftrag) = client.anfrage(&f)?;
+        let (v, reason) = anwenden(&f, &auftrag, &senden(port, body)?)?;
         let mut ziel = f.eingabe.clone();
         ziel.spacing = "120 mm".into();
-        if v.spacing == "12 cm" {
-            ziel.spacing = v.spacing.clone()
-        }
+
         if v != ziel {
             return Err("Modellvorschlag weicht vom synthetischen Auftrag ab.".into());
         }
@@ -191,30 +144,30 @@ impl Astra {
         Ok(())
     }
     fn starten(&mut self, ui: &Ui, f: &Feld) -> Result<(), String> {
-        let (port, body) = self.anfrage(f)?;
+        let (port, body, auftrag) = self.anfrage(f)?;
         let (tx, rx) = mpsc::channel();
         let c = ui.ctx().clone();
         std::thread::spawn(move || {
             let _ = tx.send(senden(port, body));
             c.request_repaint();
         });
-        self.lauf = Some((f.clone(), rx));
-        self.info.clear();
+        self.info = format!("Modell prüft · {}", auftrag.beschreibung());
+        self.lauf = Some((f.clone(), self.frage.clone(), auftrag, rx));
         Ok(())
     }
     pub fn zeigen(&mut self, ui: &mut Ui, f: &Feld) -> Option<Vorgabe> {
         let mut neu = None;
-        if let Some((alt, rx)) = &self.lauf {
+        if let Some((alt, frage, auftrag, rx)) = &self.lauf {
             if let Ok(result) = rx.try_recv() {
-                self.info = if alt != f {
+                self.info = if alt != f || frage != &self.frage || !self.aktiv {
                     "Auswahl oder Vorgabe geändert. Antwort verworfen.".into()
                 } else {
-                    match result.and_then(|s| anwenden(f, &s)) {
+                    match result.and_then(|s| anwenden(f, auftrag, &s)) {
                         Ok((v, text)) => {
                             if v != f.eingabe {
-                                neu = Some(v)
+                                self.angebot = Some((alt.clone(), frage.clone(), v))
                             }
-                            format!("KI-Vorschlag · {text}")
+                            format!("{}\nModell · {text}", auftrag.beschreibung())
                         }
                         Err(e) => e,
                     }
@@ -222,20 +175,83 @@ impl Astra {
                 self.lauf = None;
             }
         }
-        ui.collapsing("KI auf diesem Rechner",|ui|{
-            ui.label("Nur einen offline betriebenen Modellserver verwenden. Auftrag und Feldmaße gehen an 127.0.0.1.");
-            ui.horizontal_wrapped(|ui|{
-                ui.label("Port");ui.add(TextEdit::singleline(&mut self.port).desired_width(60.).char_limit(5));
-                ui.add(TextEdit::singleline(&mut self.modell).desired_width(140.).hint_text("Modellname").char_limit(128));
+        if self
+            .angebot
+            .as_ref()
+            .is_some_and(|(alt, frage, _)| alt != f || frage != &self.frage)
+        {
+            self.angebot = None;
+            self.info = "Vorschlag nach Änderung verworfen.".into()
+        }
+        ui.collapsing("KI auf diesem Rechner", |ui| {
+            ui.label("Nur offline verwenden. Lokales Modell prüft Auftrag, Bereich und Maße.");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Port");
+                ui.add(
+                    TextEdit::singleline(&mut self.port)
+                        .desired_width(60.)
+                        .char_limit(5),
+                );
+                ui.add(
+                    TextEdit::singleline(&mut self.modell)
+                        .desired_width(140.)
+                        .hint_text("Modellname")
+                        .char_limit(128),
+                );
             });
-            ui.checkbox(&mut self.aktiv,"Lokales Modell ohne Weiterleitung");
-            ui.add(TextEdit::multiline(&mut self.frage).desired_rows(2).hint_text("Auftrag oder Korrektur").char_limit(1200));
-            if self.lauf.is_some(){
-                if ui.button("Antwort verwerfen").clicked(){self.lauf=None}
-            }else if ui.add_enabled(self.aktiv,Button::new("KI-Vorschau anfordern")).clicked(){
-                if let Err(e)=self.starten(ui,f){self.info=e}
+            ui.checkbox(&mut self.aktiv, "Lokales Modell ohne Weiterleitung");
+            ui.label("Eine Änderung je Auftrag. Bei mehreren Feldern den Bereich nennen.");
+            if ui
+                .add(
+                    TextEdit::multiline(&mut self.frage)
+                        .desired_rows(3)
+                        .hint_text("Abstand im Feld auf exakt … mm")
+                        .char_limit(1200),
+                )
+                .changed()
+                || !self.aktiv
+            {
+                self.lauf = None;
+                self.angebot = None;
+                self.info.clear();
+            }
+            let klar = match Auftrag::lesen(f, &self.frage) {
+                Ok(a) => {
+                    ui.label(format!("Lokal erkannt · {}", a.beschreibung()));
+                    true
+                }
+                Err(e) => {
+                    if !self.frage.trim().is_empty() {
+                        ui.label(format!("Bitte präzisieren · {e}"));
+                    }
+                    false
+                }
+            };
+            if self.lauf.is_some() {
+                if ui.button("Antwort verwerfen").clicked() {
+                    self.lauf = None;
+                    self.info.clear()
+                }
+            } else if ui
+                .add_enabled(self.aktiv && klar, Button::new("KI-Vorschau anfordern"))
+                .clicked()
+            {
+                self.angebot = None;
+                if let Err(e) = self.starten(ui, f) {
+                    self.info = format!("Bitte Auftrag prüfen · {e}")
+                }
             }
             ui.label(&self.info);
+            if self.angebot.is_some() {
+                if ui.button("In Vorschau anzeigen").clicked() {
+                    neu = self.angebot.take().map(|(_, _, v)| v);
+                    self.info = "In der Vorschau. Vor der Übernahme prüfen.".into()
+                }
+                if ui.button("Vorschlag verwerfen").clicked() {
+                    self.angebot = None;
+                    self.info.clear()
+                }
+            }
         });
         neu
     }
@@ -245,16 +261,60 @@ impl Astra {
 mod tests {
     use super::*;
     #[test]
-    fn werkzeug_vorschau_bleibt_lokal() {
+    fn ziel_und_masse_bleiben_an_den_auftrag_gebunden() {
         let f = crate::fach::Fach::beispiel().feld.unwrap();
-        let (v, _) = anwenden(
-            &f,
-            r#"{"tool":"layoutLinks","spacing":"120 mm","fix":2400,"reason":"Korrektur"}"#,
-        )
-        .unwrap();
-        assert_eq!(f.layout(&v).unwrap().achsen.len(), 31);
-        assert_ne!(v, f.entwurf);
-        assert!(anwenden(&f, r#"{"tool":"publish","reason":"X"}"#).is_err());
-        assert!(anwenden(&f, r#"{"tool":"layoutLinks","spacing":"15","reason":"X"}"#).is_err());
+        for (eingabe, mm) in [
+            ("Setze Abstand im Feld auf exakt 12 cm", 120),
+            ("Bügel alle 90mm", 90),
+            ("Abstand höchstens 155 mm", 155),
+        ] {
+            let a = Auftrag::lesen(&f, eingabe).unwrap();
+            let mut w = a.parameter();
+            w["decision"] = json!("confirm");
+            w["reason"] = json!("Prüfung");
+            let (v, _) = anwenden(&f, &a, &w.to_string()).unwrap();
+            assert_eq!(v.spacing, format!("{mm} mm"));
+            assert_eq!(v.maximum, mm == 155);
+            for (key, value) in [
+                ("area", json!("Ost")),
+                ("tool", json!("inspectLinks")),
+                ("start", json!(1200)),
+                ("fix", json!(2400)),
+                ("spacing", json!(999)),
+                ("maximum", json!(mm != 155)),
+                ("decision", json!("clarify")),
+            ] {
+                let mut bad = w.clone();
+                bad[key] = value;
+                assert!(anwenden(&f, &a, &bad.to_string()).is_err())
+            }
+        }
+        for frage in [
+            "Abstand 120 mm",
+            "Abstand exakt 120",
+            "Abstand exakt 120 mm und 180 mm",
+            "Abstand nicht exakt 100 mm",
+            "Abstand im Feld West exakt 150 mm",
+            "Löse Bügel 2400 mm",
+        ] {
+            assert!(Auftrag::lesen(&f, frage).is_err(), "{frage}")
+        }
+        let a = Auftrag::lesen(&f, "Prüfe den Abstand").unwrap();
+        assert_eq!(a.parameter()["tool"], "inspectLinks");
+        let a = Auftrag::lesen(&f, "Fixiere Achse bei 2400 mm").unwrap();
+        assert_eq!(a.vorschau(&f).unwrap().locks, [2400]);
+        let (_, s) = crate::entwurf::lokal(std::path::Path::new("beispiele/Zweifeldtraeger.json"))
+            .unwrap()
+            .unwrap();
+        let f = s.fach.feld.unwrap();
+        assert!(Auftrag::lesen(&f, "Abstand exakt 100 mm").is_err());
+        assert!(Auftrag::lesen(&f, "Abstand im Bereich Mitte exakt 100 mm").is_err());
+        let v = Auftrag::lesen(&f, "Abstand im Feld Ost exakt 100 mm")
+            .unwrap()
+            .vorschau(&f)
+            .unwrap();
+        assert_eq!(v.zones[1].distribution.spacing, "100 mm");
+        assert_eq!(v.zones[0], f.eingabe.zones[0]);
+        assert_eq!(v.spacing, f.eingabe.spacing);
     }
 }

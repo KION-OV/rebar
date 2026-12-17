@@ -3,6 +3,7 @@ mod ansicht;
 mod anzeige;
 mod app;
 mod astra;
+mod auftrag;
 mod ausgabe;
 mod auswertung;
 mod bogen;
