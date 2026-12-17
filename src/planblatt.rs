@@ -228,6 +228,9 @@ impl Blatt {
         if let Some(min) = licht {
             for (i, (id, x, y, d)) in f.quelle.structure.longitudinal_mm.iter().enumerate() {
                 for (k, a, b, e) in &f.quelle.structure.longitudinal_mm[..i] {
+                    if !f.parallel(id, k) {
+                        continue;
+                    }
                     if ((x - a) as f64).hypot((y - b) as f64) - ((d + e) as f64) / 2. < min {
                         fehler.push(format!("{id} ↔ {k} · lichte Weite zu klein."))
                     }

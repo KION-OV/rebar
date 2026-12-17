@@ -232,7 +232,10 @@ impl Blatt {
             b.fehlt("Freigegebenes STRUCT-Ergebnis")
         }
         b.fehlt("Fachprüfung von Bügelschluss, Querstab im Haken, Umlenkpressung, Verankerung und Stößen");
-        b.fehlt("Längsstäbe nur als Querschnittsbezug · Enden, Zuschnitt und Längsverankerung separat prüfen");
+        f.laengspruefung(&mut b);
+        if let Some(msg) = f.schlussfehler(v, z) {
+            b.fehlt(&msg)
+        }
         b.fehler.extend(z.konflikte.iter().cloned());
         b.fehler.extend(self.projektwerte(f, v, z));
         let de = self.land == "DE";
@@ -355,6 +358,9 @@ impl Blatt {
         if let (Some(k), Some(mehr)) = (dg, if de { Some(false) } else { p.mehrlagig }) {
             for (i, (id, x, y, d)) in f.quelle.structure.longitudinal_mm.iter().enumerate() {
                 for (id2, u, w, e) in &f.quelle.structure.longitudinal_mm[..i] {
+                    if !f.parallel(id, id2) {
+                        continue;
+                    }
                     let ist = ((*x - *u) as f64).hypot((*y - *w) as f64) - (*d + *e) as f64 / 2.;
                     let soll = licht(de, *d.max(e), k, mehr);
                     b.notiz(format!(

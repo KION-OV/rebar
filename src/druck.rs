@@ -80,10 +80,15 @@ pub fn blaetter(
             "<path d='M26 55 H{right} L{path} Z' fill='#eef3f6' stroke='#123' stroke-width='.3'/>"
         )
         .unwrap();
-        for (_, _, y, d) in &q.structure.longitudinal_mm {
+        for (id, _, y, d) in &q.structure.longitudinal_mm {
+            let (von, bis) = f.grenzen(id);
+            if von >= end || bis <= start {
+                continue;
+            }
+            let (x1, x2) = (at(von.max(start)), at(bis.min(end)));
             write!(
                 page,
-                "<path d='M26 {} H{right}' stroke='#152c40' stroke-width='{}'/>",
+                "<path d='M{x1} {} H{x2}' stroke='#152c40' stroke-width='{}'/>",
                 55. + *y as f64 / m,
                 *d as f64 / m
             )
@@ -132,9 +137,16 @@ pub fn blaetter(
             }
         }
         write!(page,"<text x='{right}' y='36' text-anchor='middle'>{end}</text><path d='M26 212 V217 M26 215 H{right} M{right} 212 V217' fill='none' stroke='#123' stroke-width='.25'/><text x='{}' y='221' text-anchor='middle'>Blattabschnitt {} mm</text><text x='10' y='228'>Bügel und Teilungen siehe Verlegeanweisung · Schnittblick in Achsrichtung · Längsstäbe schematisch, Enden offen</text>",((26.+right)/2.).max(40.),end-start).unwrap();
+        if f.laengs.is_some() {
+            page = page.replace(
+                "Längsstäbe schematisch, Enden offen",
+                "Längsverankerung und Stöße siehe Stabauszug",
+            );
+        }
         pages.push(page)
     }
     vermassung::tabellen(&mut pages, &achsen);
+    crate::laengsliste::seiten(&mut pages, f, span, m);
     // Ein maßstäblicher Schnitt je tatsächlich vorkommender Biegeform und Bereich.
     let cols = (366 / (width / n + 75)).clamp(1, 3) as usize;
     let mut cuts = String::new();
@@ -162,7 +174,10 @@ pub fn blaetter(
         let [ar, rr, lr] = hooks.rechts;
         let path = curve.svg();
         write!(cuts,"<g transform='translate({left} 52)'><text x='-14' y='-24' font-size='4.4' font-weight='bold'>S{} · {mark} · Ø {} · {qty} St.</text><text x='-14' y='-18'>Station {x} mm · {}</text><path d='M0 -2 V-10 M0 -7 H{ww} M{ww} -10 V-2 M-2 0 H-10 M-7 0 V{hh} M-10 {hh} H-2' fill='none' stroke='#123' stroke-width='.2'/><text x='{}' y='-9' text-anchor='middle'>{w}</text><text transform='translate(-9 {}) rotate(-90)' text-anchor='middle'>{h}</text><g transform='scale({})'><rect width='{w}' height='{h}' stroke='#123' stroke-width='{}' fill='none'/><path d='{path}' stroke='#006b79' stroke-width='{}' fill='none'/></g>",count+1,form.diameter,html(&area.chars().take(12).collect::<String>()),ww/2.,hh/2.,1./m,0.25*m,form.diameter).unwrap();
-        for (_, a, b, d) in &q.structure.longitudinal_mm {
+        for (id, a, b, d) in &q.structure.longitudinal_mm {
+            if !f.vorhanden(id, x) {
+                continue;
+            }
             write!(
                 cuts,
                 "<circle cx='{}' cy='{}' r='{}' fill='#123'/>",
@@ -174,7 +189,12 @@ pub fn blaetter(
         }
         let [cl, cr, co, cu, _, _] = t.cover_mm;
         if hh < 75. {
-            let laengs = &q.structure.longitudinal_mm;
+            let laengs = q
+                .structure
+                .longitudinal_mm
+                .iter()
+                .filter(|(id, ..)| f.vorhanden(id, x))
+                .collect::<Vec<_>>();
             write!(
                 cuts,
                 "<text x='-14' y='82' font-weight='bold'>Längsstäbe · X / Y ab links oben</text>"

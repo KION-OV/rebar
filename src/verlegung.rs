@@ -251,7 +251,7 @@ impl Ansicht {
                 if v.haken.is_none() && v.hook.as_ref().is_none_or(|h| h.trim().is_empty()) {
                     ui.colored_label(
                         WARNUNG,
-                        "Hakenform offen. Keine Schnittlänge oder Fertigungsliste.",
+                        "Doppelhaken. Keine Schnittlänge oder Fertigungsliste.",
                     );
                 }
             }
@@ -339,6 +339,9 @@ impl Ansicht {
                         ui.label("Eckradius");
                         mm(ui, form.radius.get_or_insert(0));
                     });
+                    if ui.button("Schließform Doppelhaken").clicked() {
+                        form.hook = Some("Doppelhaken".into());
+                    }
                     crate::bogen::eingabe(ui, &mut form.haken);
                 }
             });
@@ -392,7 +395,7 @@ impl Ansicht {
                     .add(
                         TextEdit::singleline(&mut hook)
                             .desired_width(160.)
-                            .hint_text("Hakenform offen")
+                            .hint_text("Doppelhaken")
                             .char_limit(100),
                     )
                     .changed()
@@ -574,6 +577,10 @@ impl Ansicht {
             }
         }
         for (id, x, y, d) in &s.longitudinal_mm {
+            let (von, bis) = f.grenzen(id);
+            if von >= bis || schnitt && !f.vorhanden(id, selected) {
+                continue;
+            }
             let col = if z.konflikte.iter().any(|k| k.contains(&format!("↔ {id} ·"))) {
                 RED
             } else {
@@ -591,7 +598,7 @@ impl Ansicht {
                 );
             } else {
                 p.line_segment(
-                    [pt(0), pt(q.laenge())],
+                    [pt(von), pt(bis)],
                     Stroke::new((scale * *d as f32).max(1.5), col),
                 );
             }

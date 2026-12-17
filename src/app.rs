@@ -1599,10 +1599,10 @@ impl App {
                     return Err("Geänderte Abmessungen mit Auflagern nicht vereinbar.".into());
                 }
             }
-            self.stand.blatt.sperre(&neu, &neu.entwurf)?;
+            // Unvollständige Stabzuordnungen bleiben lokal korrigierbar.
+            neu.laengs = old.laengs.clone();
             *old = neu;
         } else {
-            self.stand.blatt.sperre(&f, &f.entwurf)?;
             self.stand.fach.hinzufuegen(f)?
         }
         self.stand.fach.formular = None;
@@ -1636,8 +1636,21 @@ impl App {
                 self.merke(alt, "Planblatt")
             },
         );
+        if self.stand.fach.formular.is_none() && self.stand.fach.feld.is_some() {
+            ui.collapsing(
+                "Längsbewehrung · Bemessung, Verankerung und Stöße",
+                |ui| {
+                    let alt = self.stand.clone();
+                    crate::laengs::ui(self.stand.fach.feld.as_mut().unwrap(), ui);
+                    self.merke(alt, "Längsbewehrung");
+                },
+            );
+        }
         if let Some(f) = &self.stand.fach.feld {
             if let Ok(z) = f.layout(&f.eingabe) {
+                if let Some(e) = f.schlussfehler(&f.eingabe, &z) {
+                    ui.colored_label(RED, e);
+                }
                 let bericht = self.stand.blatt.bericht(f, &f.eingabe, &z);
                 if let Some(fehler) = bericht.fehler.first() {
                     ui.colored_label(RED, fehler);

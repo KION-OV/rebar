@@ -27,7 +27,7 @@ pub(crate) fn html(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-fn zelle(s: &str) -> String {
+pub(crate) fn zelle(s: &str) -> String {
     let safe =
         if s.trim_start().starts_with(['=', '+', '-', '@']) || s.starts_with(['\t', '\r', '\n']) {
             "'"
@@ -62,10 +62,12 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
         .collect::<Vec<_>>()
         .join(" L");
     write!(svg,"<h3>Längsansicht · abgewickelt · ohne Maßstab</h3><svg viewBox='0 0 1000 325' width='100%' font-size='14'><path d='M60 65 H940 L{contour} Z' fill='#f4f6f7' stroke='#26394b'/>").unwrap();
-    for (_, _, y, d) in &q.structure.longitudinal_mm {
+    for (id, _, y, d) in &q.structure.longitudinal_mm {
+        let (von, bis) = f.grenzen(id);
+        let (a, b) = (at(von), at(bis));
         write!(
             svg,
-            "<path d='M60 {} H940' stroke='#112033' stroke-width='{}'/>",
+            "<path d='M{a} {} H{b}' stroke='#112033' stroke-width='{}'/>",
             65. + *y as f64 * scale,
             (*d as f64 * scale).max(1.)
         )
@@ -133,7 +135,10 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
             )
             .unwrap();
         }
-        for (_, xx, yy, diam) in &q.structure.longitudinal_mm {
+        for (id, xx, yy, diam) in &q.structure.longitudinal_mm {
+            if !f.vorhanden(id, x) {
+                continue;
+            }
             write!(
                 cuts,
                 "<circle cx='{xx}' cy='{yy}' r='{}' fill='#112033'/>",
@@ -158,6 +163,12 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
     };
     if !csv {
         out+="<style>@page{size:A3 landscape;margin:14mm}.bericht{columns:2;column-gap:30px;font-size:12px}.bericht li{break-inside:avoid;margin:3px 0}body{max-width:1450px;margin:18px auto;padding:0 12px;color:#152b3c}h1{border-bottom:3px solid #00788c;padding-bottom:8px;font-size:23px}.kopf div{font-size:12px;background:#f5f9fa}.kopf div:first-child{background:#152b3c;color:white}.kopf{border:2px solid #152b3c}.cut{font-size:13px;border-top:3px solid #00788c!important}section>svg{max-height:300px} @media print{body{font-size:11px;margin:0;padding:0}.kopf div{font-size:10px;padding:3px!important}.cuts,.kopf{gap:3px!important}section>svg{height:245px}h1,h2,h3,p{margin:6px 0}.cut svg{height:95px}.cut{font-size:11px}.kopf div:first-child{color:#152b3c;background:white}table{font-size:11px}}section+section{break-before:page}.cuts,.kopf{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.kopf div,.cut{border:1px solid #879aaa;padding:7px;break-inside:avoid}.kopf div{overflow-wrap:anywhere}svg{display:block}h3{break-after:avoid}</style>";
+    }
+    if csv {
+        out.truncate(out.len() - 2);
+        out.push(';');
+        out.push_str(crate::laengsliste::SPALTEN);
+        out.push_str("\r\n");
     }
     let mut felder = s
         .fach
@@ -225,6 +236,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {:?} · Deckung {:?}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],t.axis_mm,t.cover_mm,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,zeichnung).unwrap();
         }
         let mut positions = String::new();
+        let mut muster = Vec::new();
         let mut bars = payload["bars"].as_array().unwrap().iter();
         for (nr, row) in payload["schedule"].as_array().unwrap().iter().enumerate() {
             let schnitt = format!("S{}", nr + 1);
@@ -383,6 +395,12 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                             .map(|(a, _)| (station - *a).to_string())
                             .unwrap_or_default(),
                     ];
+                    let mut cells = cells.to_vec();
+                    cells.push("Bügel".into());
+                    cells.resize(54, String::new());
+                    if muster.is_empty() {
+                        muster = cells.clone();
+                    }
                     out += &cells.iter().map(|s| zelle(s)).collect::<Vec<_>>().join(";");
                     out += "\r\n";
                 } else {
@@ -395,6 +413,9 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                     .unwrap()
                 }
             }
+        }
+        if csv {
+            crate::laengsliste::csv(&mut out, f, &profil, &muster);
         }
         if !csv {
             out+="</table><h3>Stahlliste · Gesamtstückzahl je Bügelposition</h3><table><tr><th>Marke</th><th>Stahl</th><th>Ø</th><th>Stück</th><th>Einzeln [mm]</th><th>Gesamt [m]</th><th>kg</th></tr>";
@@ -417,9 +438,14 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 wert(gesamt)
             )
             .unwrap();
-            out+="</table><p>Listenskizzen ohne Maßstab. R bezeichnet den Achsradius. Die Stahlliste enthält geometrische Achslängen, keine maschinenspezifischen Bestelllängen. Geometrisch erfasste Haken zählen mit ihren tatsächlichen Bogen- und Geradenlängen. Pauschale Zugaben sind nur Rechenwerte ohne Hakenführung. Verankerungsvorgaben sind getrennte Angaben.</p><h3>Längsstäbe · Koordinaten ab linker oberer Querschnittsecke · Enden offen</h3>";
-            for (id, x, y, d) in &b.longitudinal_mm {
-                write!(out, "<p>{} · Ø {d} · X {x} · Y {y}</p>", html(id)).unwrap()
+            out+="</table><p>Listenskizzen ohne Maßstab. R bezeichnet den Achsradius. Die Stahlliste enthält geometrische Achslängen, keine maschinenspezifischen Bestelllängen. Geometrisch erfasste Haken zählen mit ihren tatsächlichen Bogen- und Geradenlängen. Pauschale Zugaben sind nur Rechenwerte ohne Hakenführung. Verankerungsvorgaben sind getrennte Angaben.</p>";
+            if f.laengs.is_some() {
+                crate::laengsliste::tabelle(&mut out, f, &profil);
+            } else {
+                out+="<h3>Längsstäbe · Koordinaten ab linker oberer Querschnittsecke · Enden offen</h3>";
+                for (id, x, y, d) in &b.longitudinal_mm {
+                    write!(out, "<p>{} · Ø {d} · X {x} · Y {y}</p>", html(id)).unwrap()
+                }
             }
             write!(out,"<h3>Bügelpositionen</h3><table><thead><tr><th>Kennung · Marke</th><th>Zone</th><th>Achse</th><th>Bindung</th></tr></thead>{positions}</table></section>").unwrap();
         }

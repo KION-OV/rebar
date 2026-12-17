@@ -298,6 +298,7 @@ impl Formular {
         };
         q.pruefen(p)?;
         let f = Feld {
+            laengs: None,
             quelle: q,
             entwurf: v.clone(),
             eingabe: v,
@@ -382,7 +383,10 @@ impl Formular {
         ui.add(TextEdit::multiline(&mut self.profile).desired_rows(2));
         ui.label(txt("Deckung links, rechts, oben, unten, Anfang, Ende"));
         row(ui, "Deckung außen", &mut self.deckung);
-        band(ui, "Durchgehende Längsstäbe");
+        band(
+            ui,
+            "Längsstäbe · Stationen anschließend unter Längsbewehrung",
+        );
         ui.label(txt("Je Zeile Kennung, X ab links, Y ab oben und Ø"));
         ui.add(
             TextEdit::multiline(&mut self.staebe)
@@ -410,7 +414,7 @@ impl Formular {
         row(ui, "Durchmesser", &mut self.d);
         row(ui, "Stahl", &mut self.stahl);
         row(ui, "Biegeachsenradius", &mut self.radius);
-        row(ui, "Hakenform", &mut self.haken);
+        row(ui, "Form · Doppelhaken", &mut self.haken);
         crate::bogen::eingabe(ui, &mut self.geometrie);
         if self.geometrie.is_none() {
             row(ui, "Pauschale Zugabe", &mut self.zugabe);
@@ -473,7 +477,15 @@ mod tests {
             (len - (2. * (220. + 390. - 100.) + 50. * std::f64::consts::PI + 120.)).abs() < 0.001
         );
         assert!(f.auszug().is_err());
-        stand.fach.hinzufuegen(f).unwrap();
+        assert!(f.payload().unwrap_err().contains("Hakenführung"));
+        a.geometrie = Some(crate::bogen::Haken {
+            abstand: 70,
+            links: [135, 25, 60],
+            rechts: [135, 25, 60],
+            unten: false,
+        });
+        a.haken = "Doppelhaken".into();
+        stand.fach.hinzufuegen(a.bauen(&p).unwrap()).unwrap();
         a.id = "T10".into();
         a.anfang = "0 1000".into();
         a.ende = "3000 5000".into();
@@ -503,6 +515,12 @@ mod tests {
         form.anfang = "0 0".into();
         form.ende = "4000 0".into();
         form.hoehe = "0 3000".into();
+        form.geometrie = Some(crate::bogen::Haken {
+            abstand: 70,
+            links: [135, 25, 60],
+            rechts: [135, 25, 60],
+            unten: false,
+        });
         form.profile = "5000 400 650".into();
         form.lager.clear();
         form.start = "100".into();

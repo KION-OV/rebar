@@ -103,6 +103,8 @@ pub struct Quelle {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Feld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laengs: Option<crate::laengs::Detail>,
     pub quelle: Quelle,
     pub entwurf: Vorgabe,
     pub eingabe: Vorgabe,
@@ -126,6 +128,7 @@ impl Fach {
     pub fn neu(q: Quelle) -> Self {
         Self {
             feld: Some(Feld {
+                laengs: None,
                 entwurf: q.structure.initial.clone(),
                 eingabe: q.structure.proposal.clone(),
                 quelle: q,
@@ -505,6 +508,9 @@ impl Feld {
             ))
         }
         for (i, (id, x, y, diam)) in q.structure.longitudinal_mm.iter().enumerate() {
+            if !self.vorhanden(id, station) {
+                continue;
+            }
             if [x - l, w - r - x, y - o, h - u - y]
                 .into_iter()
                 .any(|n| 2 * n < *diam)
@@ -512,6 +518,9 @@ impl Feld {
                 konflikte.push(format!("{id} · Deckung unterschritten"))
             }
             for (other, a, b, d2) in &q.structure.longitudinal_mm[..i] {
+                if !self.vorhanden(other, station) {
+                    continue;
+                }
                 if 4 * ((x - a).pow(2) + (y - b).pow(2)) < (diam + d2).pow(2) {
                     konflikte.push(format!("{id} ↔ {other} · Längsstäbe überschneiden sich"))
                 }
@@ -527,11 +536,18 @@ impl Feld {
             let dx = (x0 - *x as f32).max(*x as f32 - x1) + radius;
             let dy = (y0 - *y as f32).max(*y as f32 - y1) + radius;
             let dist = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
-            if kurve
+            let (von, bis) = self.grenzen(id);
+            if von >= bis {
+                continue;
+            }
+            let axial = (von - station).max(station - bis).max(0) as f64;
+            if axial >= half as f64 {
+                continue;
+            }
+            let abstand = kurve
                 .as_ref()
-                .map_or(dist.abs() as f64, |k| k.abstand([*x as f64, *y as f64]))
-                < (d + diam) as f64 / 2. - 1e-8
-            {
+                .map_or(dist.abs() as f64, |k| k.abstand([*x as f64, *y as f64]));
+            if axial.hypot((abstand - *diam as f64 / 2.).max(0.)) < half as f64 - 1e-8 {
                 konflikte.push(format!(
                     "{} ↔ {id} · Kollision bei {} mm",
                     q.structure.mark, station
@@ -602,6 +618,9 @@ impl Feld {
             original.zones.clear();
             original.lagerform = None;
             original.haken = lager.haken.clone();
+            if lager.hook.as_deref() == Some("Doppelhaken") && lager.haken.is_some() {
+                original.hook = lager.hook.clone();
+            }
             original.radius = lager.radius;
             if original != **lager {
                 return Err("Nur die Hakenführung und der Radius der festen Auflager dürfen ergänzt werden.".into());
@@ -633,6 +652,9 @@ impl Feld {
             let [w, h] = q.schnitt(station);
             let [l, r, o, u, _, _] = q.plan.cover_mm;
             for (id, x, y, d) in &q.structure.longitudinal_mm {
+                if !self.vorhanden(id, station) {
+                    continue;
+                }
                 if [x - l, w - r - x, y - o, h - u - y]
                     .iter()
                     .any(|n| 2 * n < *d)
@@ -822,21 +844,35 @@ impl Feld {
         if !z.konflikte.is_empty() {
             return Err(z.konflikte.join("\n"));
         }
+        if let Some(msg) = self.schlussfehler(v, &z) {
+            return Err(msg);
+        }
+        let detail = self.laengs.as_ref().map(|l| l.bilanz(q));
+        if let Some(e) = detail.as_ref().and_then(|d| d.fehler.first()) {
+            return Err(e.clone());
+        }
         let mut bars = vec![];
         let mut rows = vec![];
         let mut gruppen = std::collections::BTreeMap::new();
         for (&x, &(i, rect)) in &z.stellen {
-            let key = (i, rect.map(|a| (a * 2.) as i32));
+            let laengs = s
+                .longitudinal_mm
+                .iter()
+                .enumerate()
+                .fold(0u64, |maske, (j, (id, ..))| {
+                    maske | ((self.vorhanden(id, x) as u64) << j)
+                });
+            let key = (i, rect.map(|a| (a * 2.) as i32), laengs);
             gruppen.entry(key).or_insert_with(Vec::new).push(x);
         }
         let mut formen = std::collections::BTreeMap::new();
         let verschieden = gruppen
             .keys()
-            .map(|(i, rect)| (*rect, self.bereich(v, *i).2.form()))
+            .map(|(i, rect, _)| (*rect, self.bereich(v, *i).2.form()))
             .collect::<BTreeSet<_>>()
             .len()
             > 1;
-        for ((i, rect), xs) in gruppen {
+        for ((i, rect, _), xs) in gruppen {
             let (name, lager, form) = self.bereich(v, i);
             let mut form = form.clone();
             form.zones.clear();
@@ -869,7 +905,7 @@ impl Feld {
             rows.push(json!({"axisCurveMm":form.kurve(layout.rechteck).ok(),"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
         }
         Ok(
-            json!({"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
+            json!({"longitudinalInput":self.laengs,"longitudinalSchedule":detail,"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
         )
     }
 }
@@ -909,6 +945,17 @@ mod tests {
         assert!(q.pruefen(&plan).is_err());
         f.eingabe.locks.push(2400);
         f.anwenden().unwrap();
+        assert!(f.auszug().is_err());
+        f.eingabe.haken = Some(crate::bogen::Haken {
+            abstand: 70,
+            links: [135, 25, 60],
+            rechts: [135, 25, 60],
+            unten: false,
+        });
+        let mut lager = f.quelle.structure.initial.clone();
+        lager.haken = f.eingabe.haken.clone();
+        f.eingabe.lagerform = Some(Box::new(lager));
+        f.anwenden().unwrap();
         let result = f.auszug().unwrap();
         let payload = &result["result"]["payload"];
         assert_eq!(
@@ -921,7 +968,7 @@ mod tests {
         for (i, id) in ids.iter().enumerate() {
             assert_eq!(&payload["bars"][i]["guid"], id);
         }
-        assert_eq!(payload["schedule"][0]["cutLength"], serde_json::Value::Null);
+        assert!(payload["schedule"][0]["cutLength"].as_f64().unwrap() > 0.);
         f.quelle.structure.result_type = "structure.proposal".into();
         assert!(f.auszug().is_err());
         f.quelle.structure.result_type = "designResult".into();
