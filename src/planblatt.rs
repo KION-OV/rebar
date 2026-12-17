@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Serialize, Deserialize, PartialEq, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Blatt {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub profile: std::collections::BTreeMap<String, crate::norm::Profil>,
     pub massstab: String,
     pub land: String,
     pub bundesland: String,
@@ -47,7 +49,7 @@ impl Blatt {
             ("Datum", &self.datum),
             ("Bearbeitung", &self.zeichner),
             ("Prüfperson", &self.pruefer),
-            ("Sollüberdeckung ≥ mm", &self.deckung),
+            ("Deckung Projekt ≥ mm", &self.deckung),
             ("Bügelabstand ≤ mm", &self.abstand),
             ("Lichter Abstand parallel ≥ mm", &self.licht),
             ("Biegerolle Ø ≥ mm", &self.rolle),
@@ -57,11 +59,28 @@ impl Blatt {
             ("Hinweise", &self.hinweis),
         ]
     }
-    pub fn ui(&mut self, ui: &mut Ui) {
+    pub fn ui(&mut self, ui: &mut Ui, feld: Option<&Feld>) {
+        let vorher = (
+            self.bundesland.clone(),
+            self.grundlage.clone(),
+            self.beton.clone(),
+        );
         ui.horizontal_wrapped(|ui| {
             for (code, name) in [("", "Offen"), ("DE", "Deutschland"), ("AT", "Österreich")] {
                 if ui.selectable_label(self.land == code, name).clicked() && self.land != code {
                     self.land = code.into();
+                    for p in self.profile.values_mut() {
+                        p.aktiv = false;
+                        p.mehrlagig = None;
+                        p.quelle.clear();
+                        p.ausnutzung.clear();
+                        for abschnitt in &mut p.abschnitte {
+                            abschnitt.eta.clear();
+                        }
+                        p.verlegemass.clear();
+                        p.cmin.clear();
+                        p.vorhalt.clear();
+                    }
                     self.bundesland.clear();
                     self.grundlage.clear();
                     self.deckung.clear();
@@ -117,8 +136,36 @@ impl Blatt {
                 );
             });
         }
+        if vorher
+            != (
+                self.bundesland.clone(),
+                self.grundlage.clone(),
+                self.beton.clone(),
+            )
+        {
+            for p in self.profile.values_mut() {
+                p.aktiv = false;
+            }
+        }
+        if let Some(f) = feld {
+            if matches!(self.land.as_str(), "AT" | "DE") {
+                ui.separator();
+                ui.heading(format!(
+                    "Detailprüfung · {} · {}",
+                    self.land, f.quelle.plan.member_id
+                ));
+                let mut profil = self.profil(f);
+                let alt = profil.clone();
+                profil.ui(ui, &self.land);
+                if profil != alt {
+                    self.profile.insert(crate::norm::schluessel(f), profil);
+                }
+            } else {
+                ui.label("Für die Detailprüfung das Projektland wählen.");
+            }
+        }
     }
-    pub fn pruefen(&self, f: &Feld, v: &Vorgabe, z: &Layout) -> Vec<String> {
+    pub fn projektwerte(&self, f: &Feld, v: &Vorgabe, z: &Layout) -> Vec<String> {
         let mut fehler = vec![];
         let mut wert = |s: &str, t: &str| {
             if s.trim().is_empty() {
@@ -162,7 +209,7 @@ impl Blatt {
                         .any(|e| 2. * e[1] as f64 - (form.diameter as f64) < n)
                 }) || form
                     .radius
-                    .is_none_or(|r| ((2 * r - form.diameter) as f64) < n)
+                    .is_none_or(|r| (2. * r as f64 - form.diameter as f64) < n)
             }) {
                 fehler.push(format!(
                     "{name} · Biegerollendurchmesser offen oder zu klein."
@@ -193,7 +240,7 @@ impl Blatt {
     }
     pub fn sperre(&self, f: &Feld, v: &Vorgabe) -> Result<(), String> {
         let z = f.layout(v)?;
-        if let Some(e) = self.pruefen(f, v, &z).first() {
+        if let Some(e) = self.bericht(f, v, &z).fehler.first() {
             return Err(e.clone());
         }
         Ok(())

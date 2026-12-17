@@ -38,6 +38,7 @@ impl Seite {
 }
 #[derive(Clone, Copy)]
 enum Datei {
+    Protokoll,
     Plan,
     Entwurf,
     Speichern,
@@ -298,7 +299,11 @@ impl App {
             && !matches!(
                 aktion,
                 Aktion::Oeffnen(
-                    Datei::Speichern | Datei::Rueckgabe | Datei::Register | Datei::Liste(..)
+                    Datei::Speichern
+                        | Datei::Rueckgabe
+                        | Datei::Register
+                        | Datei::Protokoll
+                        | Datei::Liste(..)
                 )
             )
         {
@@ -332,6 +337,10 @@ impl App {
                     let picker = rfd::FileDialog::new();
                     let pfad = match art {
                         Datei::Rueckgabe | Datei::Register => picker.pick_folder(),
+                        Datei::Protokoll => picker
+                            .add_filter("Prüfprotokoll", &["html"])
+                            .set_file_name("REBAR-Pruefprotokoll.html")
+                            .save_file(),
                         Datei::Liste(_, csv) => {
                             let ext = if csv { "csv" } else { "html" };
                             picker
@@ -359,6 +368,13 @@ impl App {
     }
     fn datei(&mut self, art: Datei, path: &Path, c: &Context) {
         match art {
+            Datei::Protokoll => match crate::ausgabe::protokoll(path, &self.plan, &self.stand) {
+                Ok(()) => self.melden(
+                    format!("Prüfprotokoll gespeichert · {}", path.display()),
+                    false,
+                ),
+                Err(e) => self.melden(e, true),
+            },
             Datei::Liste(alle, csv) => {
                 match crate::ausgabe::speichern(path, &self.plan, &self.stand, alle, csv) {
                     Ok(()) => {
@@ -1329,6 +1345,7 @@ impl App {
             let response = Modal::new(Id::new("pfad")).show(c, |ui| {
                 ui.set_width(460.);
                 ui.label(match art {
+                    Datei::Protokoll => "Neuer Dateiname für das Prüfprotokoll (.html)",
                     Datei::Liste(_, csv) => {
                         if csv {
                             "Neuer Dateiname (.csv)"
@@ -1582,8 +1599,10 @@ impl App {
                     return Err("Geänderte Abmessungen mit Auflagern nicht vereinbar.".into());
                 }
             }
+            self.stand.blatt.sperre(&neu, &neu.entwurf)?;
             *old = neu;
         } else {
+            self.stand.blatt.sperre(&f, &f.entwurf)?;
             self.stand.fach.hinzufuegen(f)?
         }
         self.stand.fach.formular = None;
@@ -1613,15 +1632,25 @@ impl App {
             "Planblatt · Deutschland / Österreich und Prüfvorgaben",
             |ui| {
                 let alt = self.stand.clone();
-                self.stand.blatt.ui(ui);
+                self.stand.blatt.ui(ui, self.stand.fach.feld.as_ref());
                 self.merke(alt, "Planblatt")
             },
         );
         if let Some(f) = &self.stand.fach.feld {
             if let Ok(z) = f.layout(&f.eingabe) {
-                for konflikt in self.stand.blatt.pruefen(f, &f.eingabe, &z).iter().take(5) {
-                    ui.colored_label(RED, konflikt);
+                let bericht = self.stand.blatt.bericht(f, &f.eingabe, &z);
+                if let Some(fehler) = bericht.fehler.first() {
+                    ui.colored_label(RED, fehler);
                 }
+                ui.collapsing(
+                    format!("Prüfprotokoll · Vorschau · {}", bericht.status()),
+                    |ui| {
+                        ui.label(self.stand.blatt.bezug());
+                        for zeile in bericht.zeilen() {
+                            ui.label(zeile);
+                        }
+                    },
+                );
             }
         }
         if self.stand.fach.formular.is_some() {
@@ -1717,6 +1746,7 @@ impl App {
                             Datei::Liste(true, false),
                         ),
                         ("Positionen als CSV · alle", Datei::Liste(true, true)),
+                        ("Prüfprotokoll · alle Vorschauen", Datei::Protokoll),
                     ] {
                         if ui.button(label).clicked() {
                             ui.close_menu();

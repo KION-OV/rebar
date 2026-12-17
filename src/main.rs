@@ -1,4 +1,5 @@
 //! Eigenständiger Einstieg. Kein lokaler PLAN-Checkout und kein Server erforderlich.
+mod abschnitt;
 mod ansicht;
 mod anzeige;
 mod app;
@@ -12,12 +13,14 @@ mod druck;
 mod entwurf;
 mod fach;
 mod kplan;
+mod norm;
 mod plan;
 mod planauftrag;
 mod planblatt;
 mod profil;
 mod projekt;
 mod verlegung;
+mod vermassung;
 
 use eframe::egui;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -97,7 +100,7 @@ fn main() -> Result<(), String> {
             .as_ref()
             .ok_or("Für die direkte Ausgabe ein eigenes REBAR-Projekt laden.")?;
         ausgabe::speichern(&path, &quelle, s, true, false)?;
-        println!("Planblatt gespeichert und geprüft · {}", path.display());
+        println!("Planentwurf gespeichert · {}", path.display());
         return Ok(());
     }
     if pruefen {

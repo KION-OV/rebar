@@ -36,7 +36,7 @@ fn zelle(s: &str) -> String {
         };
     format!("\"{safe}{}\"", s.replace('"', "\"\""))
 }
-fn bild(f: &Feld, z: &Layout) -> String {
+fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
     let q = &f.quelle;
     let v = &f.entwurf;
     let len = q.laenge();
@@ -84,6 +84,7 @@ fn bild(f: &Feld, z: &Layout) -> String {
         )
         .unwrap();
     }
+    let achsen = crate::vermassung::achsen(f, z, payload);
     let mut labels = vec![];
     let mut cuts = String::new();
     for i in 0..=v.zones.len() {
@@ -96,6 +97,7 @@ fn bild(f: &Feld, z: &Layout) -> String {
         let (actual, [a, b, c, d]) = z.stellen[&x];
         let (_, _, section) = f.bereich(v, actual);
         let no = i + 1;
+        let eintrag = &achsen[&x];
         write!(
             svg,
             "<path d='M{l} 38 V60 M{l} 50 H{r} M{r} 38 V60' stroke='#192f42' fill='none'/>"
@@ -113,13 +115,13 @@ fn bild(f: &Feld, z: &Layout) -> String {
         if labels.iter().all(|n: &f64| (*n - l).abs() > 34.) {
             write!(
                 svg,
-                "<text x='{l}' y='28' text-anchor='middle'>S{no}</text>"
+                "<text x='{l}' y='28' text-anchor='middle'>B{no}</text>"
             )
             .unwrap();
             labels.push(l);
         }
         let count = z.stellen.range(x..=end).count();
-        write!(cuts,"<div class='cut'><b>S{no} · {} · {} · {}</b><br>Station {x}–{end} · Länge {} mm<br>{count} Achsen inkl. Rand · Ø {} · {} {}<br>Schnitt bei {x} · {w} × {h} mm<svg viewBox='-20 -20 {} {}' width='100%' height='125'><rect width='{w}' height='{h}' fill='none' stroke='#123' stroke-width='2'/><rect x='{a}' y='{b}' width='{}' height='{}' rx='{}' fill='none' stroke='#00788c' stroke-width='{}'/>",html(name),if support{"Auflager"}else{"Feld"},html(&q.structure.mark),end-x,form.diameter,if form.maximum{"≤"}else{"="},html(&form.spacing),w+40,h+40,c-a,d-b,section.radius.unwrap_or(0),section.diameter).unwrap();
+        write!(cuts,"<div class='cut'><b>B{no} · {} · {} · {}</b><br>Station {x}–{end} · Länge {} mm<br>{count} Achsen inkl. Rand · Ø {} · {} {}<br>Schnitt bei {x} · {w} × {h} mm<svg viewBox='-20 -20 {} {}' width='100%' height='125'><rect width='{w}' height='{h}' fill='none' stroke='#123' stroke-width='2'/><rect x='{a}' y='{b}' width='{}' height='{}' rx='{}' fill='none' stroke='#00788c' stroke-width='{}'/>",html(name),if support{"Auflager"}else{"Feld"},html(&format!("S{} · {}",eintrag.schnitt,eintrag.marke)),end-x,form.diameter,if form.maximum{"≤"}else{"="},html(&form.spacing),w+40,h+40,c-a,d-b,section.radius.unwrap_or(0),section.diameter).unwrap();
         if let Ok(k) = section.kurve([a, b, c, d]) {
             let start = cuts.rfind("<rect x=").unwrap();
             cuts.truncate(start);
@@ -150,12 +152,12 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         return Err("Trägereingabe zuerst abschließen.".into());
     }
     let mut out = if csv {
-        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Geraden_mm;Boegen_mm;Verankerung_mm;Einzellänge_mm;Form;Status;Geschoss;Geschosstoken;FFB_mm;Z_Anfang_mm;Z_Ende_mm;Z_Quelle;Position_Z_mm;Position_ab_FFB_mm\r\n")
+        String::from("\u{feff}Projekt;Revision;Träger;Vorgabestand;Marke;Bereich;Kennung;Achse_mm;Fest;Stahl;Durchmesser_mm;Breite_Achse_mm;Höhe_Achse_mm;Radius_mm;Haken;Nettozugabe_mm;Geraden_mm;Boegen_mm;Verankerung_mm;Einzellänge_mm;Form;Status;Geschoss;Geschosstoken;FFB_mm;Z_Anfang_mm;Z_Ende_mm;Z_Quelle;Position_Z_mm;Position_ab_FFB_mm;Plan;Index;Land;Regelstand;Pruefstatus;Schnitt;Rolle_mm;Masse_kg_m;Masse_kg;Abstand_zum_Vorgaenger_mm\r\n")
     } else {
-        format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Verlegeplan und Biegeliste</title><style>body{{font:14px system-ui;color:#112033;max-width:1020px;margin:3em auto}}h1,h2{{color:#00788c}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ccd6dd;text-align:left;padding:6px;overflow-wrap:anywhere}}th{{background:#eff4f8}}p{{overflow-wrap:anywhere}}@media print{{section+section{{break-before:page}}tr{{break-inside:avoid}}}}</style><h1>{} · Verlegeplan und Biegeliste</h1><p>{} · {} · {} · Maße in mm</p><p>{}</p>",html(&p.name),html(&p.bezug.projekt_id),html(&p.bezug.revision),html(&p.bezug.digest),html(&s.notiz))
+        format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Verlegeplan und Biegeliste</title><style>body{{font:14px system-ui;color:#112033;max-width:1020px;margin:3em auto}}h1,h2{{color:#00788c}}td,th{{overflow-wrap:anywhere}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ccd6dd;text-align:left;padding:6px;overflow-wrap:anywhere}}th{{background:#eff4f8}}p{{overflow-wrap:anywhere}}@media print{{section+section{{break-before:page}}tr{{break-inside:avoid}}}}</style><h1>{} · Verlegeplan und Biegeliste</h1><p>{} · {} · {} · Maße in mm</p><p>{}</p>",html(&p.name),html(&p.bezug.projekt_id),html(&p.bezug.revision),html(&p.bezug.digest),html(&s.notiz))
     };
     if !csv {
-        out+="<style>@page{size:A3 landscape;margin:14mm}body{max-width:1450px;margin:18px auto;padding:0 12px;color:#152b3c}h1{border-bottom:3px solid #00788c;padding-bottom:8px;font-size:23px}.kopf div{font-size:12px;background:#f5f9fa}.kopf div:first-child{background:#152b3c;color:white}.kopf{border:2px solid #152b3c}.cut{font-size:13px;border-top:3px solid #00788c!important}section>svg{max-height:300px} @media print{body{font-size:11px;margin:0;padding:0}.kopf div{font-size:10px;padding:3px!important}.cuts,.kopf{gap:3px!important}section>svg{height:245px}h1,h2,h3,p{margin:6px 0}.cut svg{height:95px}.cut{font-size:11px}.kopf div:first-child{color:#152b3c;background:white}table{font-size:11px}}section+section{break-before:page}.cuts,.kopf{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.kopf div,.cut{border:1px solid #879aaa;padding:7px;break-inside:avoid}.kopf div{overflow-wrap:anywhere}svg{display:block}h3{break-after:avoid}</style>";
+        out+="<style>@page{size:A3 landscape;margin:14mm}.bericht{columns:2;column-gap:30px;font-size:12px}.bericht li{break-inside:avoid;margin:3px 0}body{max-width:1450px;margin:18px auto;padding:0 12px;color:#152b3c}h1{border-bottom:3px solid #00788c;padding-bottom:8px;font-size:23px}.kopf div{font-size:12px;background:#f5f9fa}.kopf div:first-child{background:#152b3c;color:white}.kopf{border:2px solid #152b3c}.cut{font-size:13px;border-top:3px solid #00788c!important}section>svg{max-height:300px} @media print{body{font-size:11px;margin:0;padding:0}.kopf div{font-size:10px;padding:3px!important}.cuts,.kopf{gap:3px!important}section>svg{height:245px}h1,h2,h3,p{margin:6px 0}.cut svg{height:95px}.cut{font-size:11px}.kopf div:first-child{color:#152b3c;background:white}table{font-size:11px}}section+section{break-before:page}.cuts,.kopf{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.kopf div,.cut{border:1px solid #879aaa;padding:7px;break-inside:avoid}.kopf div{overflow-wrap:anywhere}svg{display:block}h3{break-after:avoid}</style>";
     }
     let mut felder = s
         .fach
@@ -172,6 +174,11 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         let payload = f.payload().map_err(|e| format!("{} · {e}", t.member_id))?;
         let z = f.layout(v)?;
         let lage = p.lage(f);
+        let profil = s.blatt.profil(f);
+        let bericht = s.blatt.bericht(f, v, &z);
+        let mut positionen =
+            std::collections::BTreeMap::<String, (String, i32, u64, Option<f64>)>::new();
+        let mut summen = std::collections::BTreeMap::<(String, i32), (u64, Option<f64>)>::new();
         let status = if q.fixture_only {
             "TESTDATEN · keine Freigabe"
         } else if f.freigegeben() {
@@ -181,7 +188,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         };
         if !csv {
             let zeichnung = if s.blatt.massstab.trim().is_empty() {
-                bild(f, &z)
+                bild(f, &z, &payload)
             } else {
                 crate::druck::blaetter(p, s, f, &z, &payload)?
             };
@@ -194,7 +201,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 status
             )
             .unwrap();
-            for (name, value) in s.blatt.daten() {
+            for (name, value) in s.blatt.daten().into_iter().chain(profil.daten()) {
                 write!(
                     out,
                     "<div>{name} · <b>{}</b></div>",
@@ -207,6 +214,11 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .unwrap()
             }
             out += "</div>";
+            write!(out,"<h3>Prüfprotokoll · {}</h3><p>{} · Lagen {} · VEd / VRd,max {}</p><ul class='bericht'>",bericht.status(),html(s.blatt.bezug()),match profil.mehrlagig{Some(true)=>"mehrlagig",Some(false)=>"einlagig",None=>"offen"},if profil.ausnutzung.is_empty(){"offen".into()}else{html(&profil.ausnutzung)}).unwrap();
+            for zeile in bericht.zeilen() {
+                write!(out, "<li>{}</li>", html(&zeile)).unwrap()
+            }
+            out += "</ul>";
             if let Some(l) = &lage {
                 write!(out, "<p>{}</p>", html(&l.text())).unwrap();
             }
@@ -214,7 +226,8 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         }
         let mut positions = String::new();
         let mut bars = payload["bars"].as_array().unwrap().iter();
-        for row in payload["schedule"].as_array().unwrap() {
+        for (nr, row) in payload["schedule"].as_array().unwrap().iter().enumerate() {
+            let schnitt = format!("S{}", nr + 1);
             let mark = row["mark"].as_str().unwrap();
             let zone = row["area"].as_str().unwrap();
             let form: Vorgabe =
@@ -224,6 +237,21 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .map(|[a, b]| format!("{a} / {b}"))
                 .unwrap_or("offen".into());
             let count = row["count"].as_u64().unwrap();
+            let pos = positionen.entry(mark.into()).or_insert((
+                form.steel.clone(),
+                form.diameter,
+                0,
+                row["cutLength"].as_f64(),
+            ));
+            pos.2 += count;
+            let sum = summen
+                .entry((form.steel.clone(), form.diameter))
+                .or_insert((0, Some(0.)));
+            sum.0 += count;
+            sum.1 = sum
+                .1
+                .zip(row["cutLength"].as_f64())
+                .map(|(alt, l)| alt + l * count as f64 / 1000.);
             let rect = &row["sectionAxisMm"];
             let groesse =
                 |i: usize| (rect[i + 2].as_f64().unwrap() - rect[i].as_f64().unwrap()).to_string();
@@ -271,7 +299,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                     .unwrap_or("offen".into())
             };
             if !csv {
-                write!(out,"<tr><td>{}</td><td>{}</td><td>{count}</td><td>{} / {}</td><td>{} × {} / {}{skizze}</td><td>{} / {} / {anker}</td><td>{} / {}</td></tr>",html(mark),html(zone),html(&form.steel),form.diameter,groesse(0),groesse(1),opt(form.radius),html(&info),zugabe,length(1),length(count)).unwrap();
+                write!(out,"<tr><td>{schnitt} · {}</td><td>{}</td><td>{count}</td><td>{} / {}</td><td>{} × {} / {}{skizze}</td><td>{} / {} / {anker}</td><td>{} / {}</td></tr>",html(mark),html(zone),html(&form.steel),form.diameter,groesse(0),groesse(1),opt(form.radius),html(&info),zugabe,length(1),length(count)).unwrap();
             }
             for bar in bars.by_ref().take(count as usize) {
                 let id = bar["guid"].as_str().unwrap();
@@ -282,6 +310,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 };
                 let x = bar["axisMm"].to_string();
                 if csv {
+                    let station = bar["axisMm"].as_i64().unwrap() as i32;
                     let cells = [
                         p.bezug.projekt_id.clone(),
                         p.bezug.revision.clone(),
@@ -332,6 +361,27 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                                 format!("{:.3}", bar["anchorMm"][2].as_f64().unwrap() - n as f64)
                             })
                             .unwrap_or_default(),
+                        s.blatt.nummer.clone(),
+                        s.blatt.index.clone(),
+                        s.blatt.land.clone(),
+                        s.blatt.grundlage.clone(),
+                        bericht.status(),
+                        schnitt.clone(),
+                        opt(form.radius.map(|r| 2 * r - form.diameter)),
+                        profil
+                            .kg(form.diameter)
+                            .map(|kg| kg.to_string())
+                            .unwrap_or("offen".into()),
+                        profil
+                            .kg(form.diameter)
+                            .zip(row["cutLength"].as_f64())
+                            .map(|(kg, l)| format!("{:.3}", kg * l / 1000.))
+                            .unwrap_or("offen".into()),
+                        z.stellen
+                            .range(..station)
+                            .next_back()
+                            .map(|(a, _)| (station - *a).to_string())
+                            .unwrap_or_default(),
                     ];
                     out += &cells.iter().map(|s| zelle(s)).collect::<Vec<_>>().join(";");
                     out += "\r\n";
@@ -339,7 +389,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                     write!(
                         positions,
                         "<tr><td>{}</td><td>{}</td><td>{x}</td><td>{lock}</td></tr>",
-                        html(&format!("{id} · {mark}")),
+                        html(&format!("{id} · {mark} · {schnitt}")),
                         html(zone)
                     )
                     .unwrap()
@@ -347,7 +397,27 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             }
         }
         if !csv {
-            out+="</table><p>Listenskizzen ohne Maßstab. Geometrisch erfasste Haken zählen mit ihren tatsächlichen Bogen- und Geradenlängen. Pauschale Zugaben sind nur Rechenwerte ohne Hakenführung. Verankerungsvorgaben sind getrennte Angaben.</p><h3>Längsstäbe</h3>";
+            out+="</table><h3>Stahlliste · Gesamtstückzahl je Bügelposition</h3><table><tr><th>Marke</th><th>Stahl</th><th>Ø</th><th>Stück</th><th>Einzeln [mm]</th><th>Gesamt [m]</th><th>kg</th></tr>";
+            let wert = |x: Option<f64>| x.map_or("offen".into(), |x| format!("{x:.3}"));
+            for (marke, (stahl, d, n, l)) in positionen {
+                let m = l.map(|mm| mm * n as f64 / 1000.);
+                write!(out,"<tr><td>{}</td><td>{}</td><td>{d}</td><td>{n}</td><td>{}</td><td>{}</td><td>{}</td></tr>",html(&marke),html(&stahl),wert(l),wert(m),wert(m.zip(profil.kg(d)).map(|(l,k)|l*k))).unwrap();
+            }
+            out+="</table><h3>Mengenliste Bügel · je Stahl und Durchmesser</h3><table><tr><th>Stahl</th><th>Ø</th><th>Stück</th><th>Achslänge gesamt [m]</th><th>kg/m</th><th>Masse [kg]</th></tr>";
+            let mut gesamt = Some(0.);
+            for ((stahl, d), (zahl, m)) in summen {
+                let kg = profil.kg(d);
+                let masse = kg.zip(m).map(|(k, l)| k * l);
+                gesamt = gesamt.zip(masse).map(|(g, t)| g + t);
+                write!(out,"<tr><td>{}</td><td>{d}</td><td>{zahl}</td><td>{}</td><td>{}</td><td>{}</td></tr>",html(&stahl),wert(m),wert(kg),wert(masse)).unwrap()
+            }
+            write!(
+                out,
+                "<tr><th colspan='5'>Gesamtmasse Bügel [kg] · ohne Längsstahl</th><th>{}</th></tr>",
+                wert(gesamt)
+            )
+            .unwrap();
+            out+="</table><p>Listenskizzen ohne Maßstab. R bezeichnet den Achsradius. Die Stahlliste enthält geometrische Achslängen, keine maschinenspezifischen Bestelllängen. Geometrisch erfasste Haken zählen mit ihren tatsächlichen Bogen- und Geradenlängen. Pauschale Zugaben sind nur Rechenwerte ohne Hakenführung. Verankerungsvorgaben sind getrennte Angaben.</p><h3>Längsstäbe · Koordinaten ab linker oberer Querschnittsecke · Enden offen</h3>";
             for (id, x, y, d) in &b.longitudinal_mm {
                 write!(out, "<p>{} · Ø {d} · X {x} · Y {y}</p>", html(id)).unwrap()
             }
@@ -368,6 +438,74 @@ pub fn speichern(path: &Path, p: &Plan, s: &Stand, alle: bool, csv: bool) -> Res
         return Err(format!("Dateiendung .{ext} erforderlich."));
     }
     let data = dokument(p, s, alle, csv)?;
+    schreiben(path, &data)
+}
+pub fn protokoll(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("html"))
+    {
+        return Err("Dateiendung .html erforderlich.".into());
+    }
+    s.fach.aktuell(p)?;
+    if s.fach.feld.is_none() {
+        return Err("Kein Träger vorhanden.".into());
+    }
+    let mut out=format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Prüfprotokoll REBAR</title><style>body{{font:14px system-ui;color:#142c40;max-width:980px;margin:2em auto;overflow-wrap:anywhere}}h2{{color:#006576}}.rot{{color:#9e3211}}li{{margin:4px 0}}section+section{{break-before:page}}@page{{size:A4;margin:18mm}}</style><h1>Detailprüfung · Vorschau ohne Freigabe</h1><p>{} · {} · {} · {}</p>",html(&p.name),html(&p.bezug.revision),html(&s.blatt.nummer),html(&s.blatt.index));
+    for f in s.fach.alle() {
+        let profil = s.blatt.profil(f);
+        write!(
+            out,
+            "<section><h2>{} · {} · {}</h2><p>{} · {}</p>",
+            html(&f.quelle.plan.member_id),
+            html(&f.quelle.structure.mark),
+            html(&f.quelle.structure.design_revision),
+            html(s.blatt.bezug()),
+            html(&p.bezug.digest)
+        )
+        .unwrap();
+        for (k, v) in s
+            .blatt
+            .daten()
+            .into_iter()
+            .chain(profil.daten())
+            .filter(|(_, v)| !v.trim().is_empty())
+        {
+            write!(out, "<b>{k}</b> {} · ", html(v)).unwrap()
+        }
+        if let Some(mehr) = profil.mehrlagig {
+            out += if mehr { "mehrlagig" } else { "einlagig" }
+        }
+        if !profil.ausnutzung.is_empty() {
+            write!(out, " · VEd / VRd,max {}", html(&profil.ausnutzung)).unwrap()
+        }
+        match f.layout(&f.eingabe) {
+            Err(e) => write!(out, "<p class='rot'>Geometrie · {}</p>", html(&e)).unwrap(),
+            Ok(z) => {
+                let b = s.blatt.bericht(f, &f.eingabe, &z);
+                write!(out, "<h3>{}</h3><ul>", b.status()).unwrap();
+                for zeile in b.zeilen() {
+                    write!(
+                        out,
+                        "<li class='{}'>{}</li>",
+                        if zeile.starts_with("Abweichung") {
+                            "rot"
+                        } else {
+                            ""
+                        },
+                        html(&zeile)
+                    )
+                    .unwrap()
+                }
+                out += "</ul>";
+            }
+        }
+        out += "</section>";
+    }
+    out += "</html>";
+    schreiben(path, &out)
+}
+fn schreiben(path: &Path, data: &str) -> Result<(), String> {
     let mut file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)

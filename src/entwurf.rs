@@ -57,8 +57,20 @@ pub fn lokal(path: &Path) -> Result<Option<(Plan, Stand)>, String> {
     if file.metadata().map_err(|e| e.to_string())?.len() > LIMIT {
         return Err("Projekt größer als 16 MiB.".into());
     }
-    let Ok(data) = serde_json::from_reader::<_, Datei>(file.take(LIMIT + 1)) else {
-        return Ok(None);
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let data = match serde_json::from_slice::<Datei>(&bytes) {
+        Ok(d) => d,
+        Err(e)
+            if serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .is_some_and(|v| v["format"] == "kionov.rebar/1") =>
+        {
+            return Err(format!("REBAR-Projekt prüfen. {e}"))
+        }
+        Err(_) => return Ok(None),
     };
     if data.format != "kionov.rebar/1" {
         return Ok(None);
@@ -277,7 +289,12 @@ pub fn rueckgabe(
     if let Some(lage) = p.lage(feld) {
         result["result"]["payload"]["axisReference"] = serde_json::json!(lage);
     }
-    result["result"]["payload"]["sheet"] = serde_json::json!(&s.blatt);
+    let mut blatt = s.blatt.clone();
+    let id = crate::norm::schluessel(feld);
+    blatt.profile.retain(|k, _| *k == id);
+    result["result"]["payload"]["detailReview"] =
+        serde_json::json!(blatt.bericht(feld, &feld.entwurf, &feld.layout(&feld.entwurf)?));
+    result["result"]["payload"]["sheet"] = serde_json::json!(&blatt);
     let key = Sha256::digest(
         result["request"]["operationId"]
             .as_str()

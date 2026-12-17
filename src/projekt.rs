@@ -551,7 +551,10 @@ mod tests {
         s.blatt.abstand = "200".into();
         let html = ausgabe::dokument(&p, &s, true, false).unwrap();
         assert!(
-            html.contains("ÖNORM A 6220") && html.contains("S3 · Ost") && html.contains("B-12.02")
+            html.contains("ÖNORM A 6220")
+                && html.contains("B3 · Ost")
+                && html.contains("S29 ·")
+                && html.contains("B-12.02")
         );
         s.blatt.land = "DE".into();
         assert!(ausgabe::dokument(&p, &s, true, false)

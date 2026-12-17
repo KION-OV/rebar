@@ -11,6 +11,24 @@
     "name": "Testprojekt · geneigter Zweifeldträger",
     "blatt": {
       "land": "AT",
+      "beton": "C30/37",
+      "exposition": "XC1 · Testwert",
+      "datum": "17.12.2026",
+      "profile": {
+        "[\"T-17\",\"V2\",\"V2\",\"lokal\"]": {
+          "quelle": "Synthetische Eingabe, kein Normnachweis",
+          "groesstkorn": "16",
+          "cmin": "20",
+          "vorhalt": "10",
+          "verlegemass": "30",
+          "masse": "10=0,617",
+          "abschnitte": [
+            {"stand": "Test links", "von": "100", "bis": "2100", "asw": "7,8", "teilung": "200", "quer": "300", "gerade": "60"},
+            {"stand": "Test Mitte", "von": "2100", "bis": "2900", "asw": "15", "teilung": "100", "quer": "300", "gerade": "60"},
+            {"stand": "Test rechts", "von": "2900", "bis": "4900", "asw": "7,8", "teilung": "200", "quer": "300", "gerade": "60"}
+          ]
+        }
+      },
       "bundesland": "Tirol",
       "nummer": "TEST-17",
       "index": "02",
