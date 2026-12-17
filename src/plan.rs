@@ -1,4 +1,4 @@
-//! Eingaben kommen entweder aus dem mitgelieferten Teststand oder aus genau einer .kplan.
+//! Eigene Träger, Teststand und schreibgeschützte PLAN-Dateien haben getrennte Quellen.
 //! Das Original wird nie als Fachentwurf verwendet oder verändert.
 use crate::kplan;
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,64 @@ fn art(klasse: &str) -> (&str, &str) {
 }
 pub const BEISPIEL: &str = include_str!("../beispiele/PLAN-P27.json");
 impl Plan {
+    pub fn neu() -> Self {
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        Self::lokal(format!("rebar-{id}"))
+    }
+    pub fn lokal(id: String) -> Self {
+        Self {
+            pfad: None,
+            revision_id: "lokal".into(),
+            name: "Eigenes Projekt".into(),
+            bezug: Bezug {
+                projekt_id: id,
+                revision: "lokal".into(),
+                digest: String::new(),
+                beispiel: false,
+            },
+            teile: vec![],
+            ebenen: vec!["Träger".into()],
+            aktiv: 0,
+        }
+    }
+    pub fn eigen(&self) -> bool {
+        self.pfad.is_none() && !self.bezug.beispiel && self.bezug.projekt_id.starts_with("rebar-")
+    }
+    pub fn aktualisiere(&mut self, stand: &crate::entwurf::Stand) {
+        if !self.eigen() {
+            return;
+        }
+        self.name = if stand.name.is_empty() {
+            "Eigenes Projekt".into()
+        } else {
+            stand.name.clone()
+        };
+        self.teile = stand
+            .fach
+            .alle()
+            .map(|f| {
+                let t = &f.quelle.plan;
+                let pt = |p: [i32; 3]| Pt {
+                    x: p[0] as f64 / 1000.,
+                    y: p[1] as f64 / 1000.,
+                };
+                Bauteil {
+                    token: t.member_id.clone(),
+                    art: "Träger".into(),
+                    geschoss: 0,
+                    a: pt(t.axis_mm[0]),
+                    b: pt(t.axis_mm[1]),
+                    dicke: t.section_mm[0] as f64 / 1000.,
+                    hoehe: t.section_mm[1] as f64 / 1000.,
+                    bezug: None,
+                }
+            })
+            .collect();
+        self.teile.sort_by(|a, b| a.token.cmp(&b.token));
+    }
     pub fn beispiel() -> Self {
         let d: serde_json::Value = serde_json::from_str(BEISPIEL).expect("PLAN-Beispiel");
         let s = &d["base"]["structure"];

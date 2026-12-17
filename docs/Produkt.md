@@ -126,9 +126,9 @@ Ich habe die Stückzahlen verglichen. B-12 steigt von 21 auf 25 Bügel. Für die
 
 Nächste Handlung im Entwurf ist „Form ergänzen“.
 
-## Pilot und Ausbau
+## Qualität und Ausbau
 
-**Im Pilot messen**
+**Qualitätsmerkmale**
 
 Abweichungen zwischen Verlegung und Liste, neu erzeugte Dubletten und erkannte Konflikte auf einem manuell durchgesehenen Referenzträger.
 

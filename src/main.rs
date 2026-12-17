@@ -2,13 +2,17 @@
 mod ansicht;
 mod anzeige;
 mod app;
+mod astra;
+mod ausgabe;
 mod auswertung;
 mod design;
 mod entwurf;
 mod fach;
 mod kplan;
 mod plan;
+mod planauftrag;
 mod profil;
+mod projekt;
 mod verlegung;
 
 use eframe::egui;
@@ -18,11 +22,13 @@ fn main() -> Result<(), String> {
     let mut pfad = None;
     let mut pruefen = false;
     let mut grat = false;
+    let mut beispiel = false;
     let mut bild = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("--check") => pruefen = true,
+            Some("--beispiel") => beispiel = true,
             Some("--grat") => grat = true,
             Some("--capture") => {
                 bild = Some(PathBuf::from(
@@ -43,33 +49,53 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan] [--check] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
-                && PathBuf::from(&a)
-                    .extension()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("kplan")) =>
+                && PathBuf::from(&a).extension().is_some_and(|s| {
+                    s.eq_ignore_ascii_case("kplan") || s.eq_ignore_ascii_case("json")
+                }) =>
             {
                 pfad = Some(PathBuf::from(a))
             }
             _ => return Err("Unbekannter Parameter. --help zeigt die Optionen.".into()),
         }
     }
+    if beispiel && pfad.is_some() {
+        return Err("Entweder Projekt oder Beispiel wählen.".into());
+    }
+    let mut stand = None;
     let quelle = if let Some(datei) = pfad {
-        plan::Plan::oeffnen(&datei, &AtomicBool::new(false))?
-    } else {
+        if datei
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+        {
+            let (plan, s) = entwurf::lokal(&datei)?
+                .ok_or("Bei einem gebundenen Entwurf zuerst die PLAN-Datei öffnen.")?;
+            stand = Some(s);
+            plan
+        } else {
+            plan::Plan::oeffnen(&datei, &AtomicBool::new(false))?
+        }
+    } else if beispiel {
         plan::Plan::beispiel()
+    } else {
+        plan::Plan::neu()
     };
     if pruefen {
-        let d = fach::Fach::beispiel();
-        if quelle.bezug.beispiel {
-            d.pruefen(&quelle)?;
-        }
+        let d = stand.as_ref().map(|s| s.fach.clone()).unwrap_or_else(|| {
+            if beispiel {
+                fach::Fach::beispiel()
+            } else {
+                Default::default()
+            }
+        });
+        d.pruefen(&quelle)?;
         println!(
             "{}",
             serde_json::json!({"module":profil::ID,"plan":quelle.bezug,"levels":quelle.ebenen.len(),"objects":quelle.teile.len(),
-            "summary":(!quelle.bezug.beispiel).then(||serde_json::json!({"columns":auswertung::SPALTEN,"levels":auswertung::gruppieren(&quelle)})),"hint":fach::pruefe(&quelle),"preview":quelle.bezug.beispiel.then(||d.feld.as_ref().unwrap().empfehlung())})
+            "summary":quelle.pfad.is_some().then(||serde_json::json!({"columns":auswertung::SPALTEN,"levels":auswertung::gruppieren(&quelle)})),"hint":quelle.pfad.is_some().then(||fach::pruefe(&quelle)),"preview":d.feld.as_ref().map(|f|f.empfehlung()),"members":d.alle().count()})
         );
         return Ok(());
     }
@@ -101,7 +127,11 @@ fn main() -> Result<(), String> {
             if capture {
                 cc.egui_ctx.set_pixels_per_point(1.)
             }
-            Ok(Box::new(app::App::neu(&cc.egui_ctx, quelle, grat, bild)))
+            let mut app = app::App::neu(&cc.egui_ctx, quelle, grat, bild);
+            if let Some(s) = stand {
+                app.laden(s)
+            }
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| e.to_string())

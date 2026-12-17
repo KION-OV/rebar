@@ -29,7 +29,7 @@ impl Seite {
     fn titel(self) -> &'static str {
         match self {
             Self::Arbeit => TITEL,
-            Self::Modell => "Modell aus KIONOV.plan",
+            Self::Modell => "Grundriss und Objekte",
             Self::Projekt => "Projektstand",
             Self::Verlauf => "Bearbeitungsverlauf",
             Self::Hilfe => "Hilfe und Grenzen",
@@ -42,12 +42,15 @@ enum Datei {
     Entwurf,
     Speichern,
     Rueckgabe,
+    Register,
+    Liste(bool, bool),
 }
 #[derive(Clone)]
 enum Aktion {
     Oeffnen(Datei),
     Pfad(PathBuf),
     Beispiel,
+    Neu,
     Schliessen,
 }
 struct Arbeit {
@@ -68,6 +71,7 @@ struct Suche {
 }
 pub struct App {
     ui: Workspace,
+    ki: crate::astra::Astra,
     feldansicht: crate::verlegung::Ansicht,
     menu: Menu,
     grat: bool,
@@ -120,7 +124,7 @@ impl App {
                 menu = serde_json::from_slice(&b).unwrap_or_default()
             }
         }
-        let seite = if p.bezug.beispiel {
+        let seite = if p.bezug.beispiel || p.eigen() {
             Seite::Arbeit
         } else {
             Seite::Modell
@@ -129,6 +133,7 @@ impl App {
         let stand = Self::anfang(&p);
         Self {
             ui: Workspace::new(c),
+            ki: crate::astra::Astra::neu(),
             feldansicht: Default::default(),
             menu,
             grat,
@@ -178,6 +183,7 @@ impl App {
         if self.stand == vorher {
             return;
         }
+        self.plan.aktualisiere(&self.stand);
         if self.historie.len() == 80 {
             self.historie.remove(0);
         }
@@ -195,6 +201,16 @@ impl App {
         };
         if let Some(s) = s {
             let vorher = std::mem::replace(&mut self.stand, s.vorher);
+            self.plan.aktualisiere(&self.stand);
+            self.wahl = self
+                .stand
+                .fach
+                .feld
+                .as_ref()
+                .map(|f| f.quelle.plan.member_id.clone())
+                .or_else(|| startziel(&self.plan));
+            self.feldansicht = Default::default();
+            self.ki = crate::astra::Astra::neu();
             let name = s.titel;
             if name.starts_with("Astra") {
                 self.feldansicht.zeige_entwurf();
@@ -251,13 +267,14 @@ impl App {
         self.melden("Lokal übernommen. Keine Freigabe oder Übertragung.", false)
     }
     fn neuer_stand(&mut self, p: Plan) {
-        let seite = if p.bezug.beispiel {
+        let seite = if p.bezug.beispiel || p.eigen() {
             Seite::Arbeit
         } else {
             Seite::Modell
         };
         self.wahl = startziel(&p);
         self.plan = p;
+        self.ki = crate::astra::Astra::neu();
         self.stand = Self::anfang(&self.plan);
         self.feldansicht = Default::default();
         self.gesichert = self.stand.clone();
@@ -273,7 +290,14 @@ impl App {
             self.melden("Bitte den laufenden Import beenden oder abbrechen.", true);
             return;
         }
-        if self.offen() && !matches!(aktion, Aktion::Oeffnen(Datei::Speichern | Datei::Rueckgabe)) {
+        if self.offen()
+            && !matches!(
+                aktion,
+                Aktion::Oeffnen(
+                    Datei::Speichern | Datei::Rueckgabe | Datei::Register | Datei::Liste(..)
+                )
+            )
+        {
             self.bestaetigung = Some(aktion);
             return;
         }
@@ -281,6 +305,7 @@ impl App {
     }
     fn start(&mut self, aktion: Aktion, c: &Context) {
         match aktion {
+            Aktion::Neu => self.neuer_stand(Plan::neu()),
             Aktion::Beispiel => self.neuer_stand(Plan::beispiel()),
             Aktion::Schliessen => {
                 self.exit_ok = true;
@@ -302,7 +327,14 @@ impl App {
                 {
                     let picker = rfd::FileDialog::new();
                     let pfad = match art {
-                        Datei::Rueckgabe => picker.pick_folder(),
+                        Datei::Rueckgabe | Datei::Register => picker.pick_folder(),
+                        Datei::Liste(_, csv) => {
+                            let ext = if csv { "csv" } else { "html" };
+                            picker
+                                .add_filter("Ausgabe", &[ext])
+                                .set_file_name(format!("Bewehrung.{ext}"))
+                                .save_file()
+                        }
                         Datei::Plan => picker.add_filter("KIONOV.plan", &["kplan"]).pick_file(),
                         Datei::Entwurf => picker.add_filter("Fachentwurf", &["json"]).pick_file(),
                         Datei::Speichern => picker
@@ -323,7 +355,20 @@ impl App {
     }
     fn datei(&mut self, art: Datei, path: &Path, c: &Context) {
         match art {
-            Datei::Rueckgabe => match entwurf::rueckgabe(path, &self.plan, &self.stand) {
+            Datei::Liste(alle, csv) => {
+                match crate::ausgabe::speichern(path, &self.plan, &self.stand, alle, csv) {
+                    Ok(()) => {
+                        self.melden(format!("Ausgabe gespeichert · {}", path.display()), false)
+                    }
+                    Err(e) => self.melden(e, true),
+                }
+            }
+            Datei::Register | Datei::Rueckgabe => match entwurf::rueckgabe(
+                path,
+                &self.plan,
+                &self.stand,
+                matches!(art, Datei::Register),
+            ) {
                 Ok(path) => self.melden(
                     format!("Prüfentwurf lokal gespeichert · {}", path.display()),
                     false,
@@ -337,24 +382,14 @@ impl App {
                 }
                 Err(e) => self.melden(e, true),
             },
-            Datei::Entwurf => match entwurf::lesen(path, &self.plan) {
-                Ok(s) => {
-                    self.feldansicht = Default::default();
-                    self.stand = s.clone();
-                    self.gesichert = s;
-                    self.historie.clear();
-                    self.wieder.clear();
-                    self.wahl = self
-                        .stand
-                        .markierung
-                        .clone()
-                        .or_else(|| startziel(&self.plan));
-                    if let Some(v) = self.auswahl() {
-                        self.plan.aktiv = v.geschoss;
-                    }
-                    self.weg(Seite::Arbeit);
-                    self.melden("Entwurf zum aktuellen PLAN-Stand geöffnet.", false)
+            Datei::Entwurf => match entwurf::lokal(path).and_then(|local| match local {
+                Some((p, s)) => {
+                    self.neuer_stand(p);
+                    Ok(s)
                 }
+                None => entwurf::lesen(path, &self.plan),
+            }) {
+                Ok(s) => self.laden(s),
                 Err(e) => self.melden(e, true),
             },
             Datei::Plan => {
@@ -371,6 +406,24 @@ impl App {
                 self.hinweis = None;
             }
         }
+    }
+    pub fn laden(&mut self, s: Stand) {
+        self.feldansicht = Default::default();
+        self.ki = crate::astra::Astra::neu();
+        self.stand = s.clone();
+        self.gesichert = s;
+        self.historie.clear();
+        self.wieder.clear();
+        self.wahl = self
+            .stand
+            .markierung
+            .clone()
+            .or_else(|| startziel(&self.plan));
+        if let Some(v) = self.auswahl() {
+            self.plan.aktiv = v.geschoss;
+        }
+        self.weg(Seite::Arbeit);
+        self.melden("Projekt und Entwurf geöffnet.", false)
     }
     fn import(&mut self) {
         if let Some(arbeit) = &self.auftrag {
@@ -434,19 +487,30 @@ impl App {
                 Some(i),
             ));
         }
-        if let Some(f) = &self.stand.fach.feld {
+        for f in self.stand.fach.alle() {
             let name = format!(
                 "{} · {} · Bügelverteilung",
                 f.quelle.structure.mark, f.quelle.plan.member_id
             );
             if name.to_lowercase().contains(&q) {
-                v.push((name, Seite::Arbeit, None))
+                v.push((
+                    name,
+                    Seite::Arbeit,
+                    self.plan.index(&f.quelle.plan.member_id),
+                ))
             }
         }
         for (titel, z) in [
             (BEREICH, Seite::Arbeit),
             ("Projektstand", Seite::Projekt),
-            ("PLAN-Modell", Seite::Modell),
+            (
+                if self.plan.eigen() {
+                    "Grundriss"
+                } else {
+                    "PLAN-Modell"
+                },
+                Seite::Modell,
+            ),
             ("Verlauf", Seite::Verlauf),
             ("Hilfe", Seite::Hilfe),
         ] {
@@ -523,6 +587,11 @@ impl App {
                     self.ansicht.verschiebung = Vec2::ZERO;
                     self.ansicht.liste = false
                 }
+                if z == Seite::Arbeit && index.is_some() {
+                    if let Some(id) = self.wahl.clone() {
+                        self.traeger(&id)
+                    }
+                }
                 self.weg(z);
                 self.suchende(c)
             }
@@ -585,9 +654,10 @@ impl App {
                         }
                         ui.menu_button("Öffnen", |ui| {
                             for (s, a) in [
+                                ("Neues Projekt", Aktion::Neu),
                                 ("PLAN-Datei …", Aktion::Oeffnen(Datei::Plan)),
                                 (
-                                    "Auftrag oder Fachentwurf …",
+                                    "Projekt oder Auftrag öffnen …",
                                     Aktion::Oeffnen(Datei::Entwurf),
                                 ),
                                 ("Campus Lindenhof · Beispiel", Aktion::Beispiel),
@@ -606,7 +676,11 @@ impl App {
                             self.details = !self.details
                         }
                         if breite >= 1060. {
-                            let text = format!("KIONOV.plan  ·  {}", self.plan.bezug.revision);
+                            let text = if self.plan.eigen() {
+                                "Lokales Projekt".to_owned()
+                            } else {
+                                format!("KIONOV.plan  ·  {}", self.plan.bezug.revision)
+                            };
                             if ui
                                 .add(
                                     Label::new(RichText::new(text).font(sem(13.)).color(TEAL))
@@ -641,7 +715,9 @@ impl App {
                     } else {
                         "Unverändert"
                     };
-                    let quelle = if p.bezug.beispiel {
+                    let quelle = if p.eigen() {
+                        "Lokales Projekt"
+                    } else if p.bezug.beispiel {
                         "Beispieldaten"
                     } else {
                         "KPLAN · nur lesen"
@@ -685,7 +761,14 @@ impl App {
                             ui.menu_button(RichText::new("Bereiche").color(INK), |ui| {
                                 for (s, z) in [
                                     ("Projektstand", Seite::Projekt),
-                                    ("PLAN-Modell", Seite::Modell),
+                                    (
+                                        if self.plan.eigen() {
+                                            "Grundriss"
+                                        } else {
+                                            "PLAN-Modell"
+                                        },
+                                        Seite::Modell,
+                                    ),
                                     (BEREICH, Seite::Arbeit),
                                     ("Verlauf", Seite::Verlauf),
                                     ("Hilfe", Seite::Hilfe),
@@ -726,7 +809,16 @@ impl App {
                             "PROJEKT",
                             &[
                                 (Seite::Projekt, "projekt", "Projektstand", 2),
-                                (Seite::Modell, "modell", "PLAN-Modell", 4),
+                                (
+                                    Seite::Modell,
+                                    "modell",
+                                    if self.plan.eigen() {
+                                        "Grundriss"
+                                    } else {
+                                        "PLAN-Modell"
+                                    },
+                                    4,
+                                ),
                             ],
                         ),
                         (GRUPPE, &[(Seite::Arbeit, ID, BEREICH, SYMBOL)]),
@@ -771,14 +863,24 @@ impl App {
     fn seitenleiste(&mut self, ui: &mut Ui) {
         ui.set_width(ui.available_width());
         ui.label(RichText::new("AUSWAHL").font(sem(11.5)).color(SUB));
-        let feld_aktiv = self.stand.fach.feld.is_some() && self.seite == Seite::Arbeit;
+        let feld_aktiv = self.stand.fach.formular.is_none()
+            && self.stand.fach.feld.is_some()
+            && self.seite == Seite::Arbeit;
         if feld_aktiv {
             let f = self.stand.fach.feld.as_ref().unwrap();
             let q = &f.quelle;
             ui.label(title(&format!("Bügel {}", q.structure.mark), 19.));
             ui.label(txt(QUELLE));
             textzeile(ui, "Bezug", &q.plan.member_id);
-            textzeile(ui, "STRUCT", &q.structure.design_revision);
+            textzeile(
+                ui,
+                if q.manuell() {
+                    "Lokale Vorgabe"
+                } else {
+                    "STRUCT"
+                },
+                &q.structure.design_revision,
+            );
             textzeile(
                 ui,
                 "Vorgabe",
@@ -824,7 +926,11 @@ impl App {
         textzeile(
             ui,
             "Quelle",
-            &format!("PLAN · {}", self.plan.bezug.revision),
+            &if self.plan.eigen() {
+                "Eigene Geometrie".into()
+            } else {
+                format!("PLAN · {}", self.plan.bezug.revision)
+            },
         );
         ui.add_space(6.);
         ui.separator();
@@ -851,12 +957,16 @@ impl App {
                 }
             }
             ui.label(title("Astra", 19.));
-            ui.label(txt("Lokale Vorschau"));
+            ui.label(txt("Lokale Regeln"));
         });
         let frage = if feld_aktiv {
             AUFTRAG
         } else {
-            "Welche Daten aus PLAN kann ich hier verwenden?"
+            if self.plan.eigen() {
+                "Wie bearbeite ich eigene Träger?"
+            } else {
+                "Welche Daten aus PLAN kann ich hier verwenden?"
+            }
         };
         Frame::new()
             .fill(PAPER)
@@ -869,7 +979,11 @@ impl App {
         let hint = if feld_aktiv {
             self.empfehlung()
         } else {
-            fach::pruefe(&self.plan)
+            if self.plan.eigen() {
+                "Projektangaben und Träger werden lokal gespeichert. Wähle einen Träger für die Verlegung.".into()
+            } else {
+                fach::pruefe(&self.plan)
+            }
         };
         ui.add_space(3.);
         ui.label(&hint);
@@ -912,9 +1026,15 @@ impl App {
             ui.label(RichText::new("Im Entwurf").font(sem(13.)).color(GUT));
             ui.label(txt(t));
         }
-        ui.label(txt(
-            "Vorschläge folgen lokalen Regeln. Kein KI-Dienst verbunden.",
-        ));
+        if feld_aktiv {
+            if let Some(v) = self.ki.zeigen(ui, self.stand.fach.feld.as_ref().unwrap()) {
+                let alt = self.stand.clone();
+                self.stand.fach.feld.as_mut().unwrap().eingabe = v;
+                self.feldansicht = Default::default();
+                self.stand.vorschlag = None;
+                self.merke(alt, "KI · Vorschau")
+            }
+        }
         ui.separator();
         ui.add_space(3.);
         ui.label(bold("Eigene Notiz", 14.));
@@ -959,21 +1079,38 @@ impl App {
         ui.label(txt(format!(
             "{}    /    {}",
             self.plan.name,
-            if self.plan.bezug.beispiel {
+            if self.plan.eigen() {
+                "Lokales Projekt"
+            } else if self.plan.bezug.beispiel {
                 "Beispielprojekt"
             } else {
                 "KIONOV.plan"
             }
         )));
-        let headline = if seite == Seite::Arbeit && !self.plan.bezug.beispiel {
+        let headline = if self.plan.eigen() && seite == Seite::Modell {
+            "Träger im Grundriss"
+        } else if seite == Seite::Arbeit && !self.plan.bezug.beispiel {
             BEREICH
         } else {
             seite.titel()
         };
-        ui.label(title(headline, if self.schmal { 24. } else { 29. }));
+        let aktuell = if seite == Seite::Arbeit {
+            self.stand
+                .fach
+                .feld
+                .as_ref()
+                .map(|f| format!("Bewehrung {}", f.quelle.plan.member_id))
+        } else {
+            None
+        };
+        ui.label(title(
+            aktuell.as_deref().unwrap_or(headline),
+            if self.schmal { 24. } else { 29. },
+        ));
         ui.add_space(10.);
         card().show(ui,|ui|{
             ui.set_width(ui.available_width());
+            if seite==Seite::Arbeit&&self.projektleiste(ui,c){return}
             match seite{
                 Seite::Arbeit if self.stand.fach.feld.is_some()=>{
                     let alt=self.stand.clone();
@@ -988,6 +1125,7 @@ impl App {
                     }
                     ui.add_space(6.);ui.label(txt(GRENZE));
                 }
+                Seite::Arbeit if self.plan.eigen()=>{ui.label("Lege den ersten Träger an. Die Eingaben lassen sich auch unvollständig sichern.");}
                 Seite::Arbeit=>{
                     if ui.button("PLAN-/STRUCT-Auftrag öffnen …").clicked(){self.anfordern(Aktion::Oeffnen(Datei::Entwurf),c)}
                     band(ui,"Daten aus dem geöffneten PLAN-Modell");
@@ -999,22 +1137,34 @@ impl App {
                     if let Some(s)=&self.stand.vorschlag{band(ui,"Arbeitsauftrag");ui.label(s);}
                     if !self.stand.notiz.is_empty(){band(ui,"Eigene Notiz");ui.label(&self.stand.notiz);}
                 }
-                Seite::Modell=>self.ansicht.zeichnen(ui,&mut self.plan,&mut self.wahl),
+                Seite::Modell=>{
+                    if !self.plan.bezug.beispiel&&self.wahl.is_some()&&ui.button("Auswahl in der Bewehrung öffnen").clicked(){
+                        let id=self.wahl.clone().unwrap();
+                        let vorhanden=self.stand.fach.alle().any(|f|f.quelle.plan.member_id==id);
+                        self.weg(Seite::Arbeit);
+                        if vorhanden{self.traeger(&id)}else{self.neuer_traeger()}
+                    }
+                    self.ansicht.zeichnen(ui,&mut self.plan,&mut self.wahl)
+                },
                 Seite::Projekt=>{
                     ui.label(title(&self.plan.name,21.));
                     let p=&self.plan;
-                    for (n,v) in [("Quelle",if p.bezug.beispiel{"Katalogbeispiel"}else{"KIONOV.plan · Format 2"}),("Projektkennung",p.bezug.projekt_id.as_str()),("Revision",p.bezug.revision.as_str())]{textzeile(ui,n,v);}
-                    ui.label(txt("Prüfwert des Stands"));ui.add(Label::new(RichText::new(&p.bezug.digest).monospace().size(12.)).wrap());
+                    for (n,v) in [("Quelle",if p.eigen(){"Manuell erfasst"}else if p.bezug.beispiel{"Katalogbeispiel"}else{"KIONOV.plan · Format 2"}),("Projektkennung",p.bezug.projekt_id.as_str()),("Revision",p.bezug.revision.as_str())]{textzeile(ui,n,v);}
+                    if !p.eigen(){ui.label(txt("Prüfwert des Stands"));ui.add(Label::new(RichText::new(&p.bezug.digest).monospace().size(12.)).wrap());}
                     ui.add_space(8.);
                     ui.horizontal_wrapped(|ui|{
+                       if ui.button("Neues Projekt").clicked(){self.anfordern(Aktion::Neu,c)}
                        if ui.button("PLAN-Datei öffnen").clicked(){self.anfordern(Aktion::Oeffnen(Datei::Plan),c)}
                        if ui.button("Entwurf laden").clicked(){self.anfordern(Aktion::Oeffnen(Datei::Entwurf),c)}
                        if ui.button("Beispiel öffnen").clicked(){self.anfordern(Aktion::Beispiel,c)}
                     });
-                    if !self.plan.bezug.beispiel{self.auswertung(ui);}
+                    if self.plan.eigen(){ui.label(format!("{} lokale Träger",self.plan.teile.len()));}else if !self.plan.bezug.beispiel{self.auswertung(ui);}
+                    if self.plan.eigen(){
+                        ui.label("Die Träger wurden in REBAR erfasst. Unter Ausgabe kannst du Verlegepläne und Positionslisten für die Auswahl oder alle Träger speichern.");
+                    }else{
                     band(ui,"Übernahme und Rückgabe");ui.label(DATEN);
                     ui.label(RUECKGABE);
-                    ui.label(txt("Die erste Version liest die Zeichenobjekte der Geschosse. Sie ändert keine PLAN-Datei. Übergaben an andere Systeme bleiben Entwürfe."));
+                    ui.label(txt("Die erste Version liest die Zeichenobjekte der Geschosse. Sie ändert keine PLAN-Datei. Übergaben an andere Systeme bleiben Entwürfe."));}
                 }
                 Seite::Verlauf=>{
                     ui.label("Die letzten 80 lokalen Änderungen bleiben bis zum Projektwechsel oder Schließen verfügbar.");
@@ -1165,7 +1315,14 @@ impl App {
             let response = Modal::new(Id::new("pfad")).show(c, |ui| {
                 ui.set_width(460.);
                 ui.label(match art {
-                    Datei::Rueckgabe => "Zielordner für den PLAN-Prüfentwurf",
+                    Datei::Liste(_, csv) => {
+                        if csv {
+                            "Neuer Dateiname (.csv)"
+                        } else {
+                            "Neuer Dateiname (.html)"
+                        }
+                    }
+                    Datei::Register | Datei::Rueckgabe => "Zielordner für den PLAN-Prüfentwurf",
                     Datei::Plan => "Pfad zur .kplan-Datei",
                     Datei::Entwurf => "Pfad zur Entwurfsdatei",
                     Datei::Speichern => "Neuer Dateiname (.json)",
@@ -1345,5 +1502,266 @@ mod tests {
         assert_eq!(app.stand, alt);
         app.rueck(true);
         assert_eq!(app.stand, neu);
+    }
+}
+
+impl App {
+    fn traeger(&mut self, id: &str) {
+        if self.stand.fach.formular.is_some() {
+            self.melden("Trägereingabe erst abschließen.", true);
+            return;
+        }
+        let alt = self.stand.clone();
+        self.stand.fach.waehlen(id);
+        self.wahl = Some(id.into());
+        self.stand.markierung = self.wahl.clone();
+        self.stand.vorschlag = None;
+        self.ki = crate::astra::Astra::neu();
+        self.feldansicht = Default::default();
+        self.merke(alt, "Träger wechseln");
+    }
+    fn neuer_traeger(&mut self) {
+        if self.stand.fach.formular.is_some() {
+            return;
+        }
+        let alt = self.stand.clone();
+        let form = if self.plan.eigen() {
+            Default::default()
+        } else {
+            match crate::projekt::Formular::aus_plan(
+                &self.plan,
+                self.wahl.as_deref().unwrap_or_default(),
+            ) {
+                Ok(f) => f,
+                Err(e) => {
+                    self.melden(e, true);
+                    return;
+                }
+            }
+        };
+        self.stand.fach.formular = Some(form);
+        self.merke(alt, "Träger anlegen")
+    }
+    fn fertig(&mut self) -> Result<(), String> {
+        let form = self.stand.fach.formular.as_ref().unwrap();
+        let f = form.bauen(&self.plan)?;
+        let id = f.quelle.plan.member_id.clone();
+        if let Some(alt) = &form.ersetzt {
+            let old = self.stand.fach.feld.as_mut().ok_or("Träger fehlt.")?;
+            if !old.quelle.manuell() || alt != &id || old.quelle.plan.member_id != id {
+                return Err("Quellträger kann nicht ersetzt werden.".into());
+            }
+            let mut neu = f;
+            let basis = &old.quelle.structure.initial;
+            if !old.quelle.structure.supports_mm.is_empty()
+                && neu.quelle.structure.supports_mm == old.quelle.structure.supports_mm
+                && neu.layout(basis).is_err()
+            {
+                return Err("Die neue Geometrie passt nicht zu den gesperrten Auflagern. Auflager und Ausgangsform prüfen.".into());
+            }
+            // Die Ausgangsform der gesperrten Auflager bleibt erhalten.
+            if neu.quelle.structure.supports_mm == old.quelle.structure.supports_mm
+                && neu.layout(basis).is_ok()
+            {
+                neu.quelle.structure.initial = basis.clone();
+                if neu.layout(&neu.entwurf).is_err() {
+                    return Err("Geänderte Abmessungen mit Auflagern nicht vereinbar.".into());
+                }
+            }
+            *old = neu;
+        } else {
+            self.stand.fach.hinzufuegen(f)?
+        }
+        self.stand.fach.formular = None;
+        self.stand.markierung = Some(id.clone());
+        self.wahl = Some(id);
+        self.stand.vorschlag = None;
+        self.feldansicht = Default::default();
+        self.ki = crate::astra::Astra::neu();
+        Ok(())
+    }
+    fn projektleiste(&mut self, ui: &mut Ui, c: &Context) -> bool {
+        if self.plan.eigen() {
+            let alt = self.stand.clone();
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Projekt");
+                ui.add(
+                    TextEdit::singleline(&mut self.stand.name)
+                        .hint_text("Projektname")
+                        .char_limit(120),
+                );
+            });
+            if alt.name != self.stand.name {
+                self.merke(alt, "Projektname")
+            }
+        }
+        if self.stand.fach.formular.is_some() {
+            let alt = self.stand.clone();
+            let aktion = self
+                .stand
+                .fach
+                .formular
+                .as_mut()
+                .unwrap()
+                .zeigen(ui, self.plan.eigen());
+            match aktion {
+                Some(true) => match self.fertig() {
+                    Ok(()) => self.melden("Lokaler Träger übernommen. Keine Freigabe.", false),
+                    Err(e) => self.melden(e, true),
+                },
+                Some(false) => {
+                    self.stand.fach.formular = None;
+                    self.hinweis = None
+                }
+                None => {}
+            }
+            self.merke(
+                alt,
+                if aktion.is_some() {
+                    "Trägereingabe abschließen"
+                } else {
+                    "Trägereingabe"
+                },
+            );
+            return true;
+        }
+        let mut wechsel = None;
+        let mut ausgabe = None;
+        let mut bearbeiten = false;
+        let mut entfernen = false;
+        let mut binden = false;
+        ui.horizontal_wrapped(|ui| {
+            if self.plan.eigen() && self.stand.fach.feld.is_none() {
+                if ui.button("Projekt öffnen …").clicked() {
+                    self.anfordern(Aktion::Oeffnen(Datei::Entwurf), c)
+                }
+                if ui.button("PLAN öffnen …").clicked() {
+                    self.anfordern(Aktion::Oeffnen(Datei::Plan), c)
+                }
+            }
+            if !self.plan.bezug.beispiel
+                && ui
+                    .button(if self.plan.eigen() {
+                        "+ Träger"
+                    } else {
+                        "PLAN-Linie ergänzen"
+                    })
+                    .clicked()
+            {
+                self.neuer_traeger()
+            }
+            if let Some(f) = &self.stand.fach.feld {
+                let id = &f.quelle.plan.member_id;
+                if !self.stand.fach.weitere.is_empty() {
+                    ComboBox::from_id_salt("Träger")
+                        .selected_text(id)
+                        .show_ui(ui, |ui| {
+                            for x in self.stand.fach.alle() {
+                                let k = &x.quelle.plan.member_id;
+                                if ui.selectable_label(k == id, k).clicked() {
+                                    wechsel = Some(k.clone())
+                                }
+                            }
+                        });
+                }
+                if f.quelle.manuell() {
+                    bearbeiten = ui.button("Träger bearbeiten").clicked();
+                    ui.menu_button("Entfernen", |ui| {
+                        if ui.button(format!("{id} aus Entwurf entfernen")).clicked() {
+                            entfernen = true;
+                            ui.close_menu()
+                        }
+                    });
+                }
+                if self.plan.pfad.is_some() {
+                    binden = ui.button("PLAN-Auftrag verknüpfen").clicked();
+                }
+                ui.menu_button("Ausgabe", |ui| {
+                    for (label, art) in [
+                        (
+                            "Verlegeplan und Biegeliste · Auswahl",
+                            Datei::Liste(false, false),
+                        ),
+                        ("Positionen als CSV · Auswahl", Datei::Liste(false, true)),
+                        (
+                            "Verlegeplan und Biegeliste · alle",
+                            Datei::Liste(true, false),
+                        ),
+                        ("Positionen als CSV · alle", Datei::Liste(true, true)),
+                    ] {
+                        if ui.button(label).clicked() {
+                            ui.close_menu();
+                            ausgabe = Some(art)
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(art) = ausgabe {
+            self.anfordern(Aktion::Oeffnen(art), c)
+        }
+        if let Some(id) = wechsel {
+            self.traeger(&id)
+        }
+        if bearbeiten || entfernen || binden {
+            let alt = self.stand.clone();
+            let f = self.stand.fach.feld.as_ref().unwrap();
+            let id = f.quelle.plan.member_id.clone();
+            if bearbeiten {
+                self.stand.fach.formular = Some(crate::projekt::Formular::von(f))
+            } else if entfernen {
+                self.stand.fach.feld = self.stand.fach.weitere.pop();
+                self.stand.markierung = self
+                    .stand
+                    .fach
+                    .feld
+                    .as_ref()
+                    .map(|f| f.quelle.plan.member_id.clone());
+                self.wahl = self.stand.markierung.clone();
+                self.stand.vorschlag = None;
+                self.feldansicht = Default::default();
+                self.ki = crate::astra::Astra::neu();
+                if self.stand.bindung.as_ref().is_some_and(|(k, _)| k == &id) {
+                    self.stand.bindung = None
+                }
+            } else {
+                match self
+                    .stand
+                    .fach
+                    .aktuell(&self.plan)
+                    .and_then(|_| entwurf::auftrag(&self.plan, &id))
+                {
+                    Ok(r) => self.stand.bindung = Some((id, r)),
+                    Err(e) => self.melden(e, true),
+                }
+            }
+            self.merke(alt, "Träger und Auftrag");
+        }
+        if let Some((id, r)) = &self.stand.bindung {
+            let aktiv = self
+                .stand
+                .fach
+                .feld
+                .as_ref()
+                .is_some_and(|x| &x.quelle.plan.member_id == id);
+            ui.label(txt(format!(
+                "PLAN · {} · {} · {} · Fokus {}",
+                id, r["operationId"], r["revisionId"], r["focus"]
+            )));
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(aktiv, Button::new("Entwurf für PLAN speichern …"))
+                    .clicked()
+                {
+                    self.anfordern(Aktion::Oeffnen(Datei::Register), c)
+                }
+                if ui.button("Verknüpfung lösen").clicked() {
+                    let alt = self.stand.clone();
+                    self.stand.bindung = None;
+                    self.merke(alt, "Auftrag lösen")
+                }
+            });
+        }
+        self.stand.fach.formular.is_some()
     }
 }

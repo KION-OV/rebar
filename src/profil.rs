@@ -3,7 +3,7 @@ pub const GRUPPE: &str = "Bewehrung";
 pub const BEREICH: &str = "Bügelverteilung";
 pub const FOKUS: &str = "UZ-04";
 pub const SYMBOL: usize = 4;
-pub const TITEL: &str = "Bewehrung UZ-04";
+pub const TITEL: &str = "Bügelverteilung";
 
 pub const QUELLE: &str = "Unterzug · Feldbereich";
 pub const AUFTRAG: &str = "Wie kann ich die Bügel gleichmäßig verteilen?";

@@ -34,7 +34,9 @@ impl Ansicht {
             ui.selectable_value(&mut self.entwurf, true, "Entwurf");
         });
         let mut export = false;
-        if !f.freigegeben() {
+        if q.manuell() {
+            ui.label(txt("Eigene Vorgabe · ohne Tragwerksfreigabe"));
+        } else if !f.freigegeben() {
             ui.colored_label(WARNUNG, "STRUCT-Freigabe offen · nur lokaler Detailentwurf");
         }
         if q.fixture_only {
@@ -84,7 +86,27 @@ impl Ansicht {
                 match self.tab {
                     0 | 1 => self.zeichnen(ui, f, v, &z, &vorher),
                     2 => {
-                        band(ui, "Positionen und Formen · Vergleich mit STRUCT");
+                        let [a, b, c, d] = z.rechteck;
+                        ui.label(format!(
+                            "Achsenmaß {} × {} mm · R {} · Haken {}",
+                            c - a,
+                            d - b,
+                            v.radius.map(|x| x.to_string()).unwrap_or("offen".into()),
+                            v.hook.as_deref().unwrap_or("offen")
+                        ));
+                        if let Some(len) = v.laenge(&z) {
+                            ui.label(format!("Rechnerische Achslänge einschließlich Zugabe · {len:.2} mm pro Bügel · {:.2} m im Feld",len*z.achsen.len() as f64/1000.));
+                        } else {
+                            ui.colored_label(
+                                WARNUNG,
+                                "Länge offen. Radius, Hakenform und Nettozugabe prüfen.",
+                            );
+                        }
+
+                        band(
+                            ui,
+                            "Positionen und Formen · Vergleich mit dem Ausgangsstand",
+                        );
                         let added = z
                             .achsen
                             .iter()
@@ -201,6 +223,9 @@ impl Ansicht {
             }
         }
         if self.tab == 3 {
+            if !t.exclusions_mm.is_empty() {
+                ui.label(format!("Sperrbereiche in mm · {:?}", t.exclusions_mm));
+            }
             band(ui, "Träger und Vorgabe");
             ui.label(format!(
                 "{} · {} × {} mm · Länge {} mm",
@@ -213,13 +238,17 @@ impl Ansicht {
                 "Lokale Achse {:?} mm · Deckung links, rechts, oben, unten, Anfang, Ende {:?} mm",
                 t.axis_mm, t.cover_mm
             ));
-            ui.label(format!(
-                "PLAN {} · Objektversion {} · STRUCT {} · {}",
-                t.release,
-                t.object_version,
-                s.design_revision,
-                s.release.as_deref().unwrap_or("Freigabe offen")
-            ));
+            if !q.manuell() {
+                ui.label(format!(
+                    "PLAN {} · Objektversion {} · STRUCT {} · {}",
+                    t.release,
+                    t.object_version,
+                    s.design_revision,
+                    s.release.as_deref().unwrap_or("Freigabe offen")
+                ));
+            } else {
+                ui.label(format!("Eigene Vorgabe · {}", s.design_revision));
+            }
             ui.label(format!(
                 "Längsstäbe (Kennung, x, y ab Oberkante, Ø) in mm · {:?}",
                 s.longitudinal_mm
@@ -280,6 +309,18 @@ impl Ansicht {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                let mut known = e.zugabe.is_some();
+                if ui
+                    .checkbox(&mut known, "Nettozugabe beider Haken")
+                    .changed()
+                {
+                    e.zugabe = known.then_some(0)
+                }
+                if let Some(n) = &mut e.zugabe {
+                    mm(ui, n)
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Innenachse");
                 mm(ui, &mut self.fix);
                 if ui.button("Fixieren").clicked() && !e.locks.contains(&self.fix) {
@@ -297,7 +338,14 @@ impl Ansicht {
             if ui.button("Vorschau verwerfen").clicked() {
                 *e = f.entwurf.clone()
             }
-            if ui.button("STRUCT-Vorgabe").clicked() {
+            if ui
+                .button(if q.manuell() {
+                    "Lokale Vorgabe"
+                } else {
+                    "STRUCT-Vorgabe"
+                })
+                .clicked()
+            {
                 *e = s.proposal.clone()
             }
             if let Some(alt) = &f.vorher {
@@ -384,6 +432,22 @@ impl Ansicht {
             vec![0, q.laenge()]
         } {
             draw(a, [0., 0., w, h], 0., EDGE, 1.)
+        }
+        if !schnitt {
+            for (id, von, bis) in &q.plan.exclusions_mm {
+                let pts = vec![
+                    at(*von, 0., 0.),
+                    at(*bis, 0., 0.),
+                    at(*bis, 0., h),
+                    at(*von, 0., h),
+                ];
+                p.add(Shape::convex_polygon(
+                    pts,
+                    RED.linear_multiply(0.13),
+                    Stroke::new(1_f32, RED),
+                ));
+                p.text(at(*von, 0., 0.), Align2::LEFT_BOTTOM, id, sem(11.), RED);
+            }
         }
         for (id, x, y, d) in &s.longitudinal_mm {
             let col = if z.konflikte.iter().any(|k| k.contains(&format!("↔ {id} ·"))) {

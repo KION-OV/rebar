@@ -18,11 +18,25 @@ cd rebar
 cargo run --locked
 ```
 
-Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lässt sich `--offline` ergänzen. Das Programm startet direkt mit Beispieldaten. Ein weiterer Checkout, ein Server und ein API-Schlüssel sind für diesen Stand entbehrlich.
+Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lässt sich `--offline` ergänzen. Das Programm startet mit einem leeren lokalen Projekt. Mit --beispiel öffnet sich das synthetische Projekt P27. Ein weiterer Checkout, ein Server und ein API-Schlüssel sind für diesen Stand entbehrlich.
+
+## Eigene Projekte
+
+1. Gib den Projektnamen ein und wähle **+ Träger**. Gib beide Achspunkte, Höhenlage, Rechteckquerschnitt und sechs Deckungsmaße in Millimetern an. Bei einer PLAN-Datei wählst du stattdessen eine Linie im Grundriss und öffnest die Auswahl in der Bewehrung.
+2. Erfasse die Längsstäbe zeilenweise mit Kennung, X ab links, Y ab oben und Durchmesser. Ergänze gegebenenfalls gesperrte Abschnitte mit Kennung und Achsgrenzen. Die Fachplanung liefert die Bewehrungsvorgabe einschließlich Abstand und Einheit. Die Nettozugabe bezeichnet die Längendifferenz durch beide Haken gegenüber der geschlossenen Achskurve. Ohne diese Angabe bleibt die Länge offen.
+3. Übernimm den Träger. Unter **Vorgabe** kannst du Achsen fixieren und die Bügelform ändern. Astra prüft die Vorschau. **Lokal übernehmen** schreibt die Verteilung in den Entwurf. **Träger bearbeiten** öffnet die lokal erfasste Grundlage erneut. Strg+Z nimmt Änderungen zurück.
+4. Lege weitere Träger an. Wechsle über die Trägerauswahl, Suche oder den Grundriss. **Ausgabe** erzeugt für die Auswahl oder alle Träger eine druckbare HTML-Datei mit Schnitt, Ansicht, Biegeliste und Positionen oder eine CSV je Bügel. Öffne die HTML-Datei lokal und drucke sie bei Bedarf als PDF. Ausgaben sind Prüfunterlagen ohne Tragwerks- oder Fertigungsfreigabe.
+5. Strg+S sichert auch unvollständige Formulare unter einem neuen Namen. Eigene JSON-Projekte öffnen direkt über **Öffnen → Projekt oder Auftrag öffnen**, per Drag-and-drop oder als Programmargument. PLAN-gebundene Entwürfe brauchen zuerst dieselbe .kplan-Datei.
+
+## Astra mit lokalem Modell
+
+Standardmäßig prüft REBAR geometrisch mit lokalen Regeln. Für freie Anweisungen auf diesem Rechner einen rein lokal betriebenen, OpenAI-kompatiblen Inferenzserver mit JSON-Unterstützung bereitstellen. Unter **KI auf diesem Rechner** Port und Modellname eintragen und den Offlinebetrieb bestätigen. KIONOV_AI_PORT und KIONOV_AI_MODEL können die Felder vorbelegen. Die Anwendung benötigt dafür curl im Suchpfad. Sie spricht ausschließlich 127.0.0.1 an, ohne Proxy oder Weiterleitungen. Keine Cloud-Modelle oder weiterleitenden Server verwenden.
+
+Mit **KI-Vorschau anfordern** erhält der lokale Server die Anweisung, Maße, Sperrpunkte, aktuellen Eingaben und das geometrische Prüfergebnis. Die Werkzeuge inspectLinks und layoutLinks erlauben Prüfung und Änderungen an Feldgrenzen, Abstand, Abstandsregel und Fixierungen. Der Rechner prüft die Antwort vor der Vorschau. Korrigiere sie mit einer weiteren Anweisung oder direkt im Formular. Die eigentliche Übernahme bleibt eine eigene Handlung.
 
 ## Ausprobieren
 
-Der Start öffnet [UZ-04 im Testprojekt P27](beispiele/Feld.json). Der 6 m lange Träger und sein Querschnitt von 300 × 550 mm stammen aus dem synthetischen PLAN-Modell. Deckung, Längsstäbe, Auflagerbügel, Freigaben und Bemessung sind ergänzte Testdaten.
+Wähle **Öffnen → Campus Lindenhof · Beispiel** für [UZ-04 im Testprojekt P27](beispiele/Feld.json). Der 6 m lange Träger und sein Querschnitt von 300 × 550 mm stammen aus dem synthetischen PLAN-Modell. Deckung, Längsstäbe, Auflagerbügel, Freigaben und Bemessung sind ergänzte Testdaten.
 
 1. Vergleiche **Entwurf** und **Vorschau** zwischen 1.200 und 4.800 mm. Aus 21 Bügeln werden bei exakt 15 cm 25 Bügel mit 24 Abständen. Die vier Auflagerbügel bleiben stehen.
 2. Setze das Ende auf 4.850 mm. Astra meldet 50 mm Rest. Nur **Höchstens** erlaubt eine gleichmäßige Aufteilung mit ganzen Millimetern. Probiere auch 6.001 mm und eine Eingabe ohne Einheit. Korrigiere beides mit **STRUCT-Vorgabe**.
@@ -34,7 +48,7 @@ Der Start öffnet [UZ-04 im Testprojekt P27](beispiele/Feld.json). Der 6 m lange
 
 Die Anwendung teilt eine Strecke geometrisch. Sie bestimmt weder Bewehrungsbedarf noch zulässige Abstände und erstellt keine freigegebene Biegeliste.
 
-Astra verwendet hier lokale Regeln. Vorschläge lassen sich prüfen, übernehmen und zurücknehmen. Ein KI-Dienst ist noch nicht angebunden. Der [Produktentwurf](docs/Produkt.md) beschreibt den geplanten Ausbau.
+Astra verwendet hier lokale Regeln. Vorschläge lassen sich prüfen, übernehmen und zurücknehmen. Optional lässt sich ein lokaler Modellserver für kontextbezogene Werkzeugvorschläge aktivieren. Der [Produktentwurf](docs/Produkt.md) beschreibt den geplanten Ausbau.
 
 ## Mit einem PLAN-Projekt arbeiten
 
@@ -53,7 +67,7 @@ Beispieldaten und reale Projekte bleiben getrennt. Der Import erschließt die ge
 cargo fmt --all -- --check
 cargo test --locked
 cargo build --locked
-cargo run --locked -- --check
+cargo run --locked -- --check --beispiel
 cargo run --locked -- --check "Projekt.kplan"
 cargo run --locked -- --capture Sichtprobe.png --size 1440x900
 cargo run --locked -- --grat

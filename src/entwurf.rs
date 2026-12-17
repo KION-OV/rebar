@@ -10,10 +10,14 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-const LIMIT: u64 = 512 * 1024;
+const LIMIT: u64 = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Stand {
+    #[serde(default)]
+    pub bindung: Option<(String, serde_json::Value)>,
+    #[serde(default)]
+    pub name: String,
     pub fach: Fach,
     pub notiz: String,
     pub markierung: Option<String>,
@@ -31,11 +35,39 @@ fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     if s.notiz.len() > 60_000 || s.vorschlag.as_ref().is_some_and(|s| s.len() > 60_000) {
         return Err("Der Text umfasst mehr als 60.000 Bytes.".into());
     }
-    if s.markierung.as_ref().is_some_and(|k| p.index(k).is_none()) {
+    if s.markierung.as_ref().is_some_and(|k| {
+        if p.eigen() {
+            !s.fach.alle().any(|f| &f.quelle.plan.member_id == k)
+        } else {
+            p.index(k).is_none()
+        }
+    }) {
         return Err("Die Objektkennung fehlt im geladenen Modell.".into());
+    }
+    if s.name.len() > 512 {
+        return Err("Projektname zu lang.".into());
     }
     s.fach.aktuell(p)?;
     Ok(())
+}
+pub fn lokal(path: &Path) -> Result<Option<(Plan, Stand)>, String> {
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > LIMIT {
+        return Err("Projekt größer als 16 MiB.".into());
+    }
+    let Ok(data) = serde_json::from_reader::<_, Datei>(file.take(LIMIT + 1)) else {
+        return Ok(None);
+    };
+    if data.format != "kionov.rebar/1" {
+        return Ok(None);
+    }
+    let mut plan = Plan::lokal(data.quelle.projekt_id.clone());
+    if !plan.eigen() || data.modul != profil::ID || plan.bezug != data.quelle {
+        return Err("Ungültiges lokales Projekt.".into());
+    }
+    pruefen(&plan, &data.entwurf)?;
+    plan.aktualisiere(&data.entwurf);
+    Ok(Some((plan, data.entwurf)))
 }
 pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
     let f = fs::File::open(path).map_err(|e| e.to_string())?;
@@ -47,40 +79,51 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
         .read_to_end(&mut b)
         .map_err(|e| e.to_string())?;
     if b.len() as u64 > LIMIT {
-        return Err("Der Fachentwurf ist größer als 512 KiB.".into());
+        return Err("Der Fachentwurf ist größer als 16 MiB.".into());
     }
     let raw: serde_json::Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
-    if raw.get("schemaVersion").is_some() || raw.get("request").is_some() {
-        let q = crate::fach::paket(p)?;
-        let r = if raw.get("request").is_some() {
-            if raw.get("expected").is_some() {
+    if raw.get("schemaVersion").is_some() || raw.get("request").is_some() || raw.is_array() {
+        let pakete = crate::fach::pakete(p)?;
+        let mut stand = Stand::default();
+        for input in raw
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(std::slice::from_ref(&raw))
+        {
+            let request = input.get("request").unwrap_or(input);
+            let q = pakete
+                .iter()
+                .find(|q| serde_json::to_value(&q.request).unwrap() == *request)
+                .ok_or("Kein passender PLAN-Auftrag im Fachpaket.")?;
+            if input.get("expected").is_some() {
                 if !p.bezug.beispiel
-                    || raw
-                        != serde_json::from_str::<serde_json::Value>(include_str!(
+                    || input
+                        != &serde_json::from_str::<serde_json::Value>(include_str!(
                             "../beispiele/uebergabe.json"
                         ))
                         .unwrap()
                 {
-                    return Err("Nur das P27-Beispiel darf eine Testhülle verwenden.".into());
+                    return Err("Ungültige Testhülle.".into());
                 }
-            } else if serde_json::from_slice::<crate::fach::Quelle>(&b)
-                .map_err(|e| e.to_string())?
-                != q
+            } else if input.get("request").is_some()
+                && serde_json::from_value::<crate::fach::Quelle>(input.clone())
+                    .map_err(|e| e.to_string())?
+                    != *q
             {
-                return Err("Das Paket entspricht nicht dem aktuellen Quellstand.".into());
+                return Err("Paket weicht vom Quellstand ab.".into());
             }
-            &raw["request"]
-        } else {
-            &raw
-        };
-        if r != &serde_json::to_value(&q.request).unwrap() {
-            return Err("Auftrag weicht vom aktuellen PLAN-/STRUCT-Paket ab.".into());
+            stand.fach.hinzufuegen(Fach::neu(q.clone()).feld.unwrap())?;
         }
-        let stand = Stand {
-            markierung: Some(q.plan.member_id.clone()),
-            fach: Fach::neu(q),
-            ..Default::default()
-        };
+        let first = stand
+            .fach
+            .feld
+            .as_ref()
+            .ok_or("Leerer Auftrag.")?
+            .quelle
+            .plan
+            .member_id
+            .clone();
+        stand.markierung = Some(first);
         pruefen(p, &stand)?;
         return Ok(stand);
     }
@@ -91,7 +134,7 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
     }
     let data: Datei = serde_json::from_slice(&b)
         .map_err(|_| format!("Kein gültiger {}-Entwurf.", profil::NAME))?;
-    if data.format != "kionov.fach/1" || data.modul != profil::ID {
+    if data.format != format(p) || data.modul != profil::ID {
         return Err("Der Entwurf gehört zu einer anderen Anwendung oder Formatversion.".into());
     }
     if p.bezug != data.quelle {
@@ -102,6 +145,13 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
     pruefen(p, &data.entwurf)?;
     Ok(data.entwurf)
 }
+fn format(p: &Plan) -> &'static str {
+    if p.eigen() {
+        "kionov.rebar/1"
+    } else {
+        "kionov.fach/1"
+    }
+}
 pub fn speichern(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
     if !path
         .extension()
@@ -111,7 +161,7 @@ pub fn speichern(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
     }
     pruefen(p, s)?;
     let data = Datei {
-        format: "kionov.fach/1".into(),
+        format: format(p).into(),
         modul: profil::ID.into(),
         quelle: p.bezug.clone(),
         entwurf: s.clone(),
@@ -166,12 +216,67 @@ mod tests {
     }
 }
 
-pub fn rueckgabe(ordner: &Path, p: &Plan, s: &Stand) -> Result<std::path::PathBuf, String> {
+pub fn auftrag(p: &Plan, id: &str) -> Result<serde_json::Value, String> {
+    let b = &p.bezug;
+    if p.pfad.is_none() {
+        return Err("Zuerst eine PLAN-Datei öffnen.".into());
+    }
+    let r = crate::planauftrag::auftrag(profil::ID, &b.projekt_id, &b.revision, &b.digest)?;
+    let focus = r["focus"].as_array().ok_or("Auswahl fehlt.")?;
+    if !focus.iter().any(|x| x.as_str() == Some(id))
+        || focus
+            .iter()
+            .any(|x| x.as_str().and_then(|k| p.index(k)).is_none())
+    {
+        return Err("Träger fehlt im Auftragsfokus oder eine Kennung ist nicht auflösbar.".into());
+    }
+    Ok(r)
+}
+pub fn rueckgabe(
+    ordner: &Path,
+    p: &Plan,
+    s: &Stand,
+    register: bool,
+) -> Result<std::path::PathBuf, String> {
     use sha2::{Digest, Sha256};
     pruefen(p, s)?;
+    if s.fach.formular.is_some() {
+        return Err("Trägereingabe erst abschließen.".into());
+    }
     let feld = s.fach.feld.as_ref().ok_or("Kein Feld ausgewählt.")?;
-    let result = feld.auszug()?;
-    let key = Sha256::digest(feld.quelle.request.operation_id.as_bytes());
+    let result = if register {
+        let (id, request) = s
+            .bindung
+            .as_ref()
+            .ok_or("PLAN-Auftrag zuerst verknüpfen.")?;
+        if id != &feld.quelle.plan.member_id || &auftrag(p, id)? != request {
+            return Err("Auftrag oder Auswahl hat sich geändert.".into());
+        }
+        let mut payload = feld.payload()?;
+        payload["draftOnly"] = true.into();
+        payload["linkedMember"] = id.clone().into();
+        payload["contextOnly"] = serde_json::json!(request["focus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v.as_str() != Some(id.as_str()))
+            .collect::<Vec<_>>());
+        for bar in payload["bars"].as_array_mut().unwrap() {
+            for key in ["modelId", "projectId", "snapshotHash", "operationId"] {
+                bar[key] = request[key].clone()
+            }
+            bar["revision"] = request["revisionId"].clone();
+        }
+        crate::planauftrag::rueckgabe(request, &p.bezug.digest, payload)?
+    } else {
+        feld.auszug()?
+    };
+    let key = Sha256::digest(
+        result["request"]["operationId"]
+            .as_str()
+            .ok_or("Vorgang fehlt.")?
+            .as_bytes(),
+    );
     let path = ordner.join(format!("rebar-{key:x}.json"));
     let bytes = serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?;
     match fs::OpenOptions::new()

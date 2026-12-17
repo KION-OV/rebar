@@ -15,6 +15,10 @@ Aus [KIONOV.plan, Stand bf3fb6e](https://github.com/KION-OV/plan/tree/bf3fb6e9d3
 | [design.rs](../src/design.rs) und [anzeige.rs](../src/anzeige.rs) | Schriften, Menü, Symbole, Farben, Kennzahlen und Zeichenflächen |
 | [profil.rs](../src/profil.rs) | Identität und Einstiegstexte von KIONOV.rebar |
 | [fach.rs](../src/fach.rs) | Fachzustand, Eingabeprüfung, Verteilung, Kollisionen und PLAN-Rückgabe |
+| [projekt.rs](../src/projekt.rs) | Eigene Träger, manuelle Fachangaben, Wechsel zwischen Bauteilen |
+| [ausgabe.rs](../src/ausgabe.rs) | Rechnerische Achslängen, Druckansicht als HTML, CSV |
+| [astra.rs](../src/astra.rs) | Lokaler KI-Client und typisierte Werkzeugantworten |
+| [planauftrag.rs](../src/planauftrag.rs) | Gemeinsames persönliches PLAN-Register, ausschließlich lesend |
 | [verlegung.rs](../src/verlegung.rs) | Modell, Schnitt, Listenauszug, Vorgabe und Auswahl einzelner Bügel |
 | [auswertung.rs](../src/auswertung.rs) | Bauteilbezug für die Detailplanung |
 | [kplan.rs](../src/kplan.rs) und [plan.rs](../src/plan.rs) | SQLite-Leser, Inhaltsprüfung, Typzuordnung und Ebenen |
@@ -39,4 +43,4 @@ Die Sichtprobe in diesem Repository stammt aus der nativen Windows-Anwendung. Di
 
 Die Anwendung teilt eine Strecke geometrisch. Sie bestimmt weder Bewehrungsbedarf noch zulässige Abstände und erstellt keine freigegebene Biegeliste.
 
-Das Programm verwendet keine Telemetrie und benötigt für die lokalen Beispiele keinen Netzzugriff. Aus Quellstand und Nutzertexten können vertrauliche Daten in einem selbst gespeicherten Entwurf entstehen. Nur synthetische Testfälle in dieses Repository aufnehmen. Das betrifft auch Bildschirmfotos und Ausgaben der Kommandozeile.
+Das Programm verwendet keine Telemetrie. Die optionale KI-Anbindung verwendet die lokale Loopback-Adresse. Für Projektbearbeitung, geometrische Prüfung und Listen ist kein Modellserver erforderlich. Aus Quellstand und Nutzertexten können vertrauliche Daten in einem selbst gespeicherten Entwurf entstehen. Nur synthetische Testfälle in dieses Repository aufnehmen. Das betrifft auch Bildschirmfotos und Ausgaben der Kommandozeile.

@@ -4,7 +4,7 @@ Die folgenden Pakete beschreiben den geplanten Ausbau. Ein Paket bleibt offen, b
 
 ## Lokaler Entwicklungsstand
 
-Der [Probelauf](../README.md#ausprobieren) führt durch alle vier Pakete. Die [lokale Anbindung](Anbindung.md) trennt Testwerte, Freigabeverweise und den Prüfentwurf. Die produktive Abnahme mit PLAN und STRUCT steht aus.
+Der [Arbeitsablauf für eigene Projekte](../README.md#eigene-projekte) führt von der Eingabe mehrerer Träger bis zum Druck und zur CSV-Ausgabe. [P27](../README.md#ausprobieren) liefert die Referenzwerte der vier Pakete. Die [lokale Anbindung](Anbindung.md) trennt Testwerte, Freigabeverweise und den Prüfentwurf. Die produktive Abnahme mit PLAN und STRUCT steht aus.
 
 ## Gemeinsames Ziel
 
