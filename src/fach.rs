@@ -103,6 +103,8 @@ pub struct Quelle {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Feld {
+    #[serde(default)]
+    pub einbau: crate::kollision::Einbau,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lauf: Option<crate::rechenlauf::Lauf>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -132,6 +134,7 @@ impl Fach {
     pub fn neu(q: Quelle) -> Self {
         Self {
             feld: Some(Feld {
+                einbau: Default::default(),
                 lauf: None,
                 kontext: String::new(),
                 laengs: None,

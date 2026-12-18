@@ -258,7 +258,11 @@ mod tests {
         ));
         fs::create_dir(&root).unwrap();
         let file = root.join("Test.kplan");
-        let project=br#"{"book":{"meta":{"project":"Leseprobe","uid":"LOCAL-1","revision":"D"}},"levels":[[1]],"other":[]}"#.to_vec();
+        let project=serde_json::to_vec(&serde_json::json!({"book":{"meta":{"project":"Leseprobe","uid":"LOCAL-1","revision":"D"},
+ "house":{"active":0,"levels":[{"clear":3.0}]},
+ "volumes":{"forms":{"1":{"key":"Test","bow":0.0,"lean":0.0}}},
+ "decken":{"liste":{"4":{"id":4,"ebene":0,"unterkante":-0.2,"typ":{"schichten":[{"dicke":0.3}]},"kontur":[{"x":0.0,"y":-0.5},{"x":0.8,"y":-0.5},{"x":0.8,"y":0.5},{"x":0.0,"y":0.5}]}}}},
+ "levels":[[1,2,3]],"other":[]})).unwrap();
         let obj=br#"{"item":{"id":1,"kind":"wall","a":{"x":1.0,"y":0.0},"b":{"x":5.5,"y":0.0},"thick":0.24,"height":3.0,"sill":0.0,"host":0},"parameters":{"wall":{"origin":{"x":1.0,"y":0.0},"tangent":{"x":1.0,"y":0.0},"normal":{"x":0.0,"y":1.0},"length":4.5}}}"#.to_vec();
         let mut img = Image {
             project,
@@ -274,6 +278,8 @@ mod tests {
                 payload: obj,
             },
         );
+        img.rows.insert("item/2".into(),Row{floor:0,local:2,class:"LINE".into(),host:None,payload:br#"{"item":{"id":2,"kind":"line","a":{"x":0,"y":0},"b":{"x":4,"y":0},"thick":0,"height":0,"host":0}}"#.to_vec()});
+        img.rows.insert("item/3".into(),Row{floor:0,local:3,class:"WINDOW".into(),host:Some("item/1".into()),payload:br#"{"item":{"id":3,"kind":"window","a":{"x":1.8,"y":0},"b":{"x":2.2,"y":0},"sill":1.2,"thick":0,"height":0.5,"host":1}}"#.to_vec()});
         let db = Connection::open(&file).unwrap();
         db.pragma_update(None, "application_id", APP).unwrap();
         db.pragma_update(None, "user_version", VERSION).unwrap();
@@ -282,15 +288,17 @@ mod tests {
         }
         db.execute("INSERT INTO project VALUES(1,?1)", params![img.project])
             .unwrap();
-        db.execute(
-            "INSERT INTO objects VALUES('item/1',0,1,'WALL',NULL,?1)",
-            params![img.rows["item/1"].payload],
-        )
-        .unwrap();
+        for (token, r) in &img.rows {
+            db.execute(
+                "INSERT INTO objects VALUES(?1,0,?2,?3,?4,?5)",
+                params![token, r.local, r.class, r.host, r.payload],
+            )
+            .unwrap();
+        }
         let content = img.content();
         db.execute(
-            "INSERT INTO revisions VALUES(1,'',?1,?2,1,1,0)",
-            params![content, digest(1, "", &content, 1, 1, 0)],
+            "INSERT INTO revisions VALUES(1,'',?1,?2,3,3,0)",
+            params![content, digest(1, "", &content, 3, 3, 0)],
         )
         .unwrap();
         let before = fs::read(&file).unwrap();
@@ -299,6 +307,60 @@ mod tests {
         assert_eq!(doc.name, "Leseprobe");
         assert_eq!(doc.teile[0].laenge(), 4.5);
         assert_eq!(doc.bezug.revision, "D · Stand 1");
+        assert_eq!(doc.koerper.len(), 2);
+        assert_eq!(doc.anzahl("Wand"), 1);
+        let (_, mut stand) =
+            crate::entwurf::lokal(std::path::Path::new("beispiele/Laengsbewehrung.json"))
+                .unwrap()
+                .unwrap();
+        let alt = stand.fach.feld.take().unwrap();
+        let mut form = crate::projekt::Formular::von(&alt);
+        form.id = "item/2".into();
+        let mut f = form.bauen(&doc).unwrap();
+        let mut l = alt.laengs.unwrap();
+        l.bestaetigung = l.hash(&f.quelle);
+        f.laengs = Some(l);
+        f.einbau.x = "150".into();
+        f.einbau.y = "0".into();
+        f.einbau.freiraum = "0".into();
+        f.kontext = "Synthetische Prüfung · kein Bauprojekt".into();
+        for k in &doc.koerper {
+            f.einbau.innen.insert(if k.wand.is_some() {
+                k.bezug.clone()
+            } else {
+                format!("{} · Schicht 0", k.bezug)
+            });
+        }
+        stand.markierung = Some(form.id);
+        stand.fach.feld = Some(f);
+        let pfad = root.join("Pruefung.json");
+        crate::entwurf::speichern(&pfad, &doc, &stand).unwrap();
+        let neu = crate::entwurf::lesen(&pfad, &doc).unwrap();
+        assert_eq!(stand, neu);
+        let f = neu.fach.feld.as_ref().unwrap();
+        let r = doc.raum(f, &f.entwurf, &f.layout(&f.entwurf).unwrap());
+        assert!(r.offen.is_empty(), "{:?}", r.offen);
+        assert!(r
+            .zeilen
+            .iter()
+            .any(|t| t.objekt == "Wand item/1 · Öffnung item/3" && t.stab == "L1" && t.sperre));
+        assert!(doc.abgleich(f).is_err());
+        let html = root.join("Befund.html");
+        crate::ausgabe::protokoll(&html, &doc, &neu).unwrap();
+        assert!(fs::read_to_string(&html)
+            .unwrap()
+            .contains("Öffnung item/3"));
+        assert!(!fs::read_to_string(&html)
+            .unwrap()
+            .contains("<h3>0 Abweichungen"));
+        if let Some(dir) = std::env::var_os("REBAR_TESTAUSGABE") {
+            let dir = std::path::PathBuf::from(dir);
+            fs::copy(&html, dir.join("Befund.html")).unwrap();
+            fs::copy(&pfad, dir.join("Pruefung.json")).unwrap();
+            fs::copy(&file, dir.join("Test.kplan")).unwrap();
+        }
+        fs::remove_file(html).unwrap();
+        fs::remove_file(pfad).unwrap();
         assert!(!doc.bezug.beispiel);
         assert!(Plan::oeffnen(&file, &AtomicBool::new(true)).is_err());
         assert_eq!(fs::read(&file).unwrap(), before);

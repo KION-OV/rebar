@@ -12,6 +12,7 @@ mod design;
 mod druck;
 mod entwurf;
 mod fach;
+mod kollision;
 mod kplan;
 mod laengs;
 mod laengsliste;

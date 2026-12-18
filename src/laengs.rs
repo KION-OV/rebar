@@ -236,7 +236,7 @@ impl Detail {
             ..Default::default()
         }
     }
-    fn hash(&self, q: &Quelle) -> String {
+    pub(crate) fn hash(&self, q: &Quelle) -> String {
         let bytes = serde_json::to_vec(&(
             q,
             &self.quelle,

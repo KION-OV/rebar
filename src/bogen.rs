@@ -104,7 +104,7 @@ fn dist(a: Punkt, b: Punkt) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 impl Teil {
-    fn pos(self, t: f64) -> Punkt {
+    pub(crate) fn pos(self, t: f64) -> Punkt {
         match self {
             Self::Linie(a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
             Self::Bogen {

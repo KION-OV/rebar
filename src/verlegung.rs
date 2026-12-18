@@ -14,8 +14,37 @@ pub struct Ansicht {
     entwurf: bool,
     winkel: f32,
     fix: i32,
+    raum: [Option<(Vec<u8>, std::sync::Arc<crate::kollision::Bericht>)>; 2],
+    treffer: Option<usize>,
 }
 impl Ansicht {
+    pub fn abstand(
+        &mut self,
+        plan: &crate::plan::Plan,
+        f: &Feld,
+        z: &Layout,
+        entwurf: bool,
+    ) -> Option<std::sync::Arc<crate::kollision::Bericht>> {
+        if plan.koerper.is_empty() {
+            self.raum = Default::default();
+            self.treffer = None;
+            return None;
+        }
+        let v = if entwurf { &f.entwurf } else { &f.eingabe };
+        let key =
+            serde_json::to_vec(&(&plan.bezug, &f.quelle, v, &f.laengs, &f.einbau, &f.kontext))
+                .unwrap();
+        let cache = &mut self.raum[usize::from(entwurf)];
+        if cache.as_ref().is_none_or(|a| a.0 != key) {
+            let r = std::sync::Arc::new(plan.raum(f, v, z));
+            if self.entwurf == entwurf {
+                self.treffer = r.zeilen.iter().position(|t| t.sperre);
+            }
+            *cache = Some((key, r));
+        }
+        cache.as_ref().map(|(_, r)| r.clone())
+    }
+
     pub fn fokus(&self, f: &Feld) -> (usize, Option<i32>) {
         let v = &f.eingabe;
         let zone = if self.zone <= v.zones.len() {
@@ -36,7 +65,7 @@ impl Ansicht {
     pub fn zeige_entwurf(&mut self) {
         self.entwurf = true;
     }
-    pub fn zeigen(&mut self, ui: &mut Ui, f: &mut Feld) -> bool {
+    pub fn zeigen(&mut self, ui: &mut Ui, f: &mut Feld, plan: &crate::plan::Plan) -> bool {
         let q = &f.quelle;
         let s = &q.structure;
         let t = &q.plan;
@@ -48,8 +77,12 @@ impl Ansicht {
                 ui.selectable_value(&mut self.tab, i, *name);
             }
             ui.separator();
+            let alt = self.entwurf;
             ui.selectable_value(&mut self.entwurf, false, "Vorschau");
             ui.selectable_value(&mut self.entwurf, true, "Entwurf");
+            if alt != self.entwurf {
+                self.treffer = None;
+            }
         });
         let mut export = false;
         if q.manuell() {
@@ -101,8 +134,60 @@ impl Ansicht {
                 if self.auswahl.is_some_and(|x| !z.stellen.contains_key(&x)) {
                     self.auswahl = None
                 }
+                let raum = self.abstand(plan, f, &z, self.entwurf);
+                if let Some(r) = &raum {
+                    for msg in &r.offen {
+                        ui.colored_label(RED, format!("PLAN · Ausgabe gesperrt · {msg}"));
+                    }
+                    let anzahl = r.zeilen.iter().filter(|t| t.sperre).count();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "PLAN · {anzahl} Abstandskonflikte · {} Einträge",
+                            r.zeilen.len()
+                        ));
+                        if self.treffer.is_some() && ui.button("Markierung lösen").clicked() {
+                            self.treffer = None
+                        }
+                    });
+                    let liste = |ui: &mut Ui, ansicht: &mut Self| {
+                        ScrollArea::vertical()
+                            .id_salt("abstaende")
+                            .max_height(172.)
+                            .show(ui, |ui| {
+                                for (j, t) in r.zeilen.iter().enumerate() {
+                                    if ui
+                                        .selectable_label(
+                                            ansicht.treffer == Some(j),
+                                            RichText::new(t.text()).color(if t.sperre {
+                                                RED
+                                            } else {
+                                                INK
+                                            }),
+                                        )
+                                        .clicked()
+                                    {
+                                        ansicht.treffer = Some(j);
+                                        ansicht.tab = 1;
+                                    }
+                                }
+                            });
+                    };
+                    if self.tab == 2 {
+                        liste(ui, self)
+                    } else {
+                        ui.collapsing("Stab, Bereich und Abstand · im Schnitt zeigen", |ui| {
+                            liste(ui, self)
+                        });
+                    }
+                }
+                let hit = raum
+                    .as_ref()
+                    .and_then(|r| self.treffer.and_then(|i| r.zeilen.get(i)));
+                if let Some(h) = hit {
+                    ui.colored_label(if h.sperre { RED } else { NAVY }, h.text());
+                }
                 match self.tab {
-                    0 | 1 => self.zeichnen(ui, f, v, &z, &vorher),
+                    0 | 1 => self.zeichnen(ui, f, v, &z, hit),
                     2 => {
                         let x = self.auswahl.unwrap_or(v.start);
                         let (i, rect) = z.stellen[&x];
@@ -204,6 +289,7 @@ impl Ansicht {
                                             .on_hover_text(f.id(x, f.bereich(v, z.stellen[&x].0).1))
                                             .clicked()
                                         {
+                                            self.treffer = None;
                                             self.auswahl = Some(x);
                                             self.tab = 1
                                         }
@@ -469,10 +555,20 @@ impl Ansicht {
         }
         export
     }
-    fn zeichnen(&mut self, ui: &mut Ui, f: &Feld, v: &Vorgabe, z: &Layout, _alt: &Layout) {
+    fn zeichnen(
+        &mut self,
+        ui: &mut Ui,
+        f: &Feld,
+        v: &Vorgabe,
+        z: &Layout,
+        hit: Option<&crate::kollision::Treffer>,
+    ) {
         let q = &f.quelle;
         let s = &q.structure;
-        let selected = self.auswahl.unwrap_or(z.achsen[0]);
+        let selected = hit
+            .map(|t| t.ort[0].round() as i32)
+            .or(self.auswahl)
+            .unwrap_or(z.achsen[0]);
         let [w, h] = q.schnitt(selected).map(|n| n as f32);
         let schnitt = self.tab == 1;
         ui.horizontal_wrapped(|ui| {
@@ -672,7 +768,60 @@ impl Ansicht {
                 form.diameter as f32,
             )
         }
+        if let Some(h) = hit {
+            let col = if h.sperre { RED } else { NAVY };
+            let punkt = |p: [f64; 3]| at(p[0].round() as i32, p[1] as f32, p[2] as f32);
+            let marker = punkt(h.ort);
+            if !schnitt && h.bis - h.von > 0.1 {
+                let mut a = h.ort;
+                let mut b = h.ort;
+                a[0] = h.von;
+                b[0] = h.bis;
+                p.line_segment([punkt(a), punkt(b)], Stroke::new(4_f32, col));
+            }
+
+            let mut ring = Vec::new();
+            for &[a, b] in &h.kontur {
+                if schnitt {
+                    let s = h.ort[0];
+                    for x in [a, b] {
+                        if (x[0] - s).abs() < 0.001 {
+                            ring.push(punkt(x))
+                        }
+                    }
+                    if (a[0] - s) * (b[0] - s) < 0. {
+                        let t = (s - a[0]) / (b[0] - a[0]);
+                        ring.push(punkt(std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))))
+                    }
+                } else {
+                    p.line_segment(
+                        [punkt(a), punkt(b)],
+                        Stroke::new(1_f32, col.gamma_multiply(0.65)),
+                    );
+                }
+            }
+            if ring.len() >= 2 {
+                let center =
+                    ring.iter().fold(Vec2::ZERO, |a, x| a + x.to_vec2()) / ring.len() as f32;
+                ring.sort_by(|a, b| {
+                    (a.to_vec2() - center)
+                        .angle()
+                        .total_cmp(&(b.to_vec2() - center).angle())
+                });
+                p.add(Shape::closed_line(ring, Stroke::new(1.7_f32, col)));
+            }
+            p.line_segment([marker, punkt(h.ziel)], Stroke::new(1.6_f32, col));
+            p.circle_stroke(marker, 9., Stroke::new(2.5_f32, col));
+            p.text(
+                r.left_top() + vec2(8., 6.),
+                Align2::LEFT_TOP,
+                format!("Station {:.1} · licht {:.2} mm", h.ort[0], h.licht_mm),
+                sem(12.),
+                col,
+            );
+        }
         if !schnitt && resp.clicked() {
+            self.treffer = None;
             if let Some(pt) = resp.interact_pointer_pos() {
                 self.auswahl = z
                     .stellen

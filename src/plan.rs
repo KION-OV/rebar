@@ -41,7 +41,26 @@ impl Bauteil {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct Wand {
+    pub a: Pt,
+    pub b: Pt,
+    pub dicke: f64,
+    pub hoehe: f64,
+    pub loecher: Vec<Loch>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loch {
+    pub token: String,
+    pub id: u32,
+    pub a: Pt,
+    pub b: Pt,
+    pub sill: Option<f64>,
+    pub hoehe: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct Koerper {
+    pub bezug: String,
+    pub wand: Option<Wand>,
     pub token: Option<String>,
     pub info: String,
     pub daten: serde_json::Value,
@@ -159,6 +178,7 @@ struct Element {
     thick: f64,
     height: f64,
     host: u32,
+    sill: Option<f64>,
 }
 fn art(klasse: &str) -> (&str, &str) {
     match klasse {
@@ -337,6 +357,8 @@ impl Plan {
                 let anzahl = |v: &serde_json::Value| v.as_array().map_or(0, Vec::len);
                 let info=format!("BIM-12 · {id} · Ebene {i} · UK {uk} · {} Schichten · {} Konturpunkte · {} Gefälle · {} Öffnungen · {} Ränder",anzahl(&d["typ"]["schichten"]),anzahl(&d["kontur"]),anzahl(&d["gefaelle"]),anzahl(&d["oeffnungen"]),anzahl(&d["raender"]));
                 koerper.push(Koerper {
+                    bezug: id,
+                    wand: None,
                     token,
                     info,
                     daten: d.clone(),
@@ -358,7 +380,17 @@ impl Plan {
                     ));
                 }
                 sonder.insert(token.clone());
-                koerper.push(Koerper{token:Some(token.clone()),info:format!("BIM-10 · Wand {token} · Ebene {} · Sonderprofil, Achse nur zur Orientierung",row.floor),daten:v.clone(),ebene:row.floor as usize});
+                let teil: Teil =
+                    serde_json::from_slice(&row.payload).map_err(|_| "Wanddaten fehlen.")?;
+                let e = teil.item;
+                let wand = Wand {
+                    a: e.a,
+                    b: e.b,
+                    dicke: e.thick,
+                    hoehe: e.height,
+                    loecher: vec![],
+                };
+                koerper.push(Koerper{bezug:token.clone(),wand:Some(wand),token:Some(token.clone()),info:format!("BIM-10 · Wand {token} · Ebene {} · Sonderprofil, Achse nur zur Orientierung",row.floor),daten:v.clone(),ebene:row.floor as usize});
             }
         }
         let (aktiv, datum) = h
@@ -417,6 +449,20 @@ impl Plan {
                     .as_ref()
                     .and_then(|k| bild.rows.get(k))
                     .ok_or_else(|| format!("Wand fehlt für {token}."))?;
+                if let Some(w) = koerper
+                    .iter_mut()
+                    .find(|k| k.token == row.host)
+                    .and_then(|k| k.wand.as_mut())
+                {
+                    w.loecher.push(Loch {
+                        token: token.clone(),
+                        id: e.id,
+                        a: e.a,
+                        b: e.b,
+                        sill: e.sill,
+                        hoehe: e.height,
+                    });
+                }
                 if wall.floor != row.floor || wall.class != "WALL" || wall.local != e.host {
                     return Err(format!("Widersprüchliche Wand für {token}."));
                 }
@@ -439,6 +485,11 @@ impl Plan {
         if !ids.is_empty() {
             return Err("Der Plan enthält unaufgelöste Referenzen.".into());
         }
+        for k in &mut koerper {
+            if let Some(w) = &mut k.wand {
+                w.loecher.sort_by_key(|x| x.id);
+            }
+        }
         let meta = h.book.meta;
         Ok(Self {
             koerper,
@@ -457,19 +508,11 @@ impl Plan {
             teile,
         })
     }
-    pub fn abgleich(&self, f: &crate::fach::Feld) -> Result<(), String> {
-        if self.index(&f.quelle.plan.member_id).is_some_and(|i| {
-            self.koerper
-                .iter()
-                .any(|k| k.ebene == self.teile[i].geschoss)
-        }) && f.kontext.trim().is_empty()
-        {
-            return Err("PLAN · Sonderwände und Schichtdecken im Trägergeschoss manuell abgleichen und dokumentieren.".into());
-        }
-        Ok(())
-    }
     pub fn anzahl(&self, typ: &str) -> usize {
-        self.teile.iter().filter(|v| v.art == typ).count()
+        self.teile
+            .iter()
+            .filter(|v| v.art == typ || (typ == "Wand" && v.art == "Sonderwand · Bezugsachse"))
+            .count()
     }
     pub fn index(&self, token: &str) -> Option<usize> {
         self.teile.iter().position(|v| v.token == token)

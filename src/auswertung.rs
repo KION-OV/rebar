@@ -19,6 +19,23 @@ pub fn gruppieren(p: &Plan) -> Vec<Zeile> {
     for t in &p.teile {
         let delta = match t.art.as_str() {
             "Wand" => [1., t.laenge(), 0.],
+            "Sonderwand · Bezugsachse" => {
+                let c = t.laenge();
+                let l = p
+                    .koerper
+                    .iter()
+                    .find(|k| k.token.as_ref() == Some(&t.token))
+                    .and_then(|k| k.daten["bow"].as_f64())
+                    .filter(|b| c > 0. && b.abs() <= 0.49 * c)
+                    .map(|b| {
+                        if b.abs() < 1e-8 {
+                            c
+                        } else {
+                            (2. * b / c).atan() * (c * c + 4. * b * b) / (2. * b)
+                        }
+                    });
+                [1., l.unwrap_or(f64::NAN), 0.]
+            }
             "Maß" => [0., 0., 1.],
             _ => [0.; 3],
         };
@@ -32,6 +49,9 @@ pub fn gruppieren(p: &Plan) -> Vec<Zeile> {
         .map(|(d, e)| Zeile {
             ebene: e.clone(),
             werte: std::array::from_fn(|i| {
+                if !d[i].is_finite() {
+                    return "offen".into();
+                }
                 format!(
                     "{}{}",
                     zahl(d[i], if EINHEIT[i].is_empty() { 0 } else { 2 }),

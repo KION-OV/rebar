@@ -195,6 +195,9 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         out.truncate(out.len() - 2);
         out.push(';');
         out.push_str(crate::laengsliste::SPALTEN);
+        if !p.koerper.is_empty() {
+            out.push_str(";PLAN_Bezug;Art_Koerper;Licht_mm;Reserve_mm;Freiraum_mm;Achsbezug_X_mm;Achsbezug_Y_mm");
+        }
         out.push_str("\r\n");
     }
     let mut felder = s
@@ -208,7 +211,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         let t = &q.plan;
         let b = &q.structure;
         let v = &f.entwurf;
-        p.abgleich(f)?;
+        let raum = p.abgleich(f)?;
         s.blatt.sperre(f, v)?;
         let payload = f.payload().map_err(|e| format!("{} · {e}", t.member_id))?;
         let z = f.layout(v)?;
@@ -277,6 +280,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 write!(out, "<li>{}</li>", html(&zeile)).unwrap()
             }
             out += "</ul>";
+            out += &raum.html();
             if let Some(l) = &lage {
                 write!(out, "<p>{}</p>", html(&l.text())).unwrap();
             }
@@ -449,7 +453,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                         cells[3].push_str(&format!(" · STRUCT {}", l.run));
                     }
                     cells.push("Bügel".into());
-                    cells.resize(54, String::new());
+                    cells.resize(if p.koerper.is_empty() { 54 } else { 61 }, String::new());
                     if muster.is_empty() {
                         muster = cells.clone();
                     }
@@ -468,6 +472,25 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         }
         if csv {
             crate::laengsliste::csv(&mut out, f, &profil, &muster);
+            for hit in &raum.zeilen {
+                let mut row = vec![String::new(); 61];
+                for i in [0, 1, 2, 3, 21, 22, 23, 24, 25, 26, 27, 30, 31, 32, 33, 34] {
+                    row[i] = muster[i].clone()
+                }
+                row[6] = hit.stab.clone();
+                row[7] = format!("{:.2}", hit.von);
+                row[40] = "PLAN-Abstand".into();
+                row[43] = format!("{:.2}", hit.bis);
+                row[54] = hit.objekt.clone();
+                row[55] = hit.art.clone();
+                row[56] = format!("{:.3}", hit.licht_mm);
+                row[57] = format!("{:.4}", hit.reserve_mm);
+                row[58] = f.einbau.freiraum.clone();
+                row[59] = f.einbau.x.clone();
+                row[60] = f.einbau.y.clone();
+                out += &row.iter().map(|s| zelle(s)).collect::<Vec<_>>().join(";");
+                out += "\r\n";
+            }
         }
         if !csv {
             out+="</table><h3>Stahlliste · Gesamtstückzahl je Bügelposition</h3><table><tr><th>Marke</th><th>Stahl</th><th>Ø</th><th>Stück</th><th>Einzeln [mm]</th><th>Gesamt [m]</th><th>kg</th></tr>";
@@ -529,7 +552,7 @@ pub fn protokoll(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
     if s.fach.feld.is_none() {
         return Err("Kein Träger vorhanden.".into());
     }
-    let mut out=format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Prüfprotokoll REBAR</title><style>body{{font:14px system-ui;color:#142c40;max-width:980px;margin:2em auto;overflow-wrap:anywhere}}h2{{color:#006576}}.rot{{color:#9e3211}}li{{margin:4px 0}}section+section{{break-before:page}}@page{{size:A4;margin:18mm}}</style><h1>Detailprüfung · Vorschau ohne Freigabe</h1><p>{} · {} · {} · {}</p>",html(&p.name),html(&p.bezug.revision),html(&s.blatt.nummer),html(&s.blatt.index));
+    let mut out=format!("<!doctype html><html lang='de'><meta charset='utf-8'><title>Prüfprotokoll REBAR</title><style>body{{font:14px system-ui;color:#142c40;max-width:980px;margin:2em auto;overflow-wrap:anywhere}}h2{{color:#006576}}.rot{{color:#9e3211;font-weight:600}}table{{border-collapse:collapse;width:100%;font-size:12px}}th,td{{border-bottom:1px solid #ccd6dd;text-align:left;padding:5px}}tr{{break-inside:avoid}}li{{margin:4px 0}}section+section{{break-before:page}}@page{{size:A4;margin:18mm}}</style><h1>Detailprüfung · Vorschau ohne Freigabe</h1><p>{} · {} · {} · {}</p>",html(&p.name),html(&p.bezug.revision),html(&s.blatt.nummer),html(&s.blatt.index));
     for f in s.fach.alle() {
         let profil = s.blatt.profil(f);
         write!(
@@ -560,7 +583,10 @@ pub fn protokoll(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
         match f.layout(&f.eingabe) {
             Err(e) => write!(out, "<p class='rot'>Geometrie · {}</p>", html(&e)).unwrap(),
             Ok(z) => {
-                let b = s.blatt.bericht(f, &f.eingabe, &z);
+                let mut b = s.blatt.bericht(f, &f.eingabe, &z);
+                let raum = p.raum(f, &f.eingabe, &z);
+                raum.ergaenzen(&mut b);
+                out += &raum.html();
                 write!(out, "<h3>{}</h3><ul>", b.status()).unwrap();
                 for zeile in b.zeilen() {
                     write!(

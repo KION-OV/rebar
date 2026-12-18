@@ -323,6 +323,7 @@ impl Formular {
             l.abgleich(p, &q)?;
         }
         let f = Feld {
+            einbau: Default::default(),
             lauf: self.lauf.clone(),
             kontext: self.kontext.clone(),
             laengs: None,

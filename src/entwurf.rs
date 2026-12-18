@@ -258,7 +258,7 @@ pub fn rueckgabe(
         return Err("Trägereingabe erst abschließen.".into());
     }
     let feld = s.fach.feld.as_ref().ok_or("Kein Feld ausgewählt.")?;
-    p.abgleich(feld)?;
+    let raum = p.abgleich(feld)?;
     s.blatt.sperre(feld, &feld.entwurf)?;
     let mut result = if register {
         let (id, request) = s
@@ -294,6 +294,10 @@ pub fn rueckgabe(
     } else {
         feld.auszug()?
     };
+    if !p.koerper.is_empty() {
+        result["result"]["payload"]["spatialReview"] =
+            serde_json::json!({"reference":feld.einbau,"digest":p.bezug.digest,"report":raum});
+    }
     if let Some(lage) = p.lage(feld) {
         result["result"]["payload"]["axisReference"] = serde_json::json!(lage);
     }

@@ -1144,7 +1144,7 @@ impl App {
             match seite{
                 Seite::Arbeit if self.stand.fach.feld.is_some()=>{
                     let alt=self.stand.clone();
-                    if self.feldansicht.zeigen(ui,self.stand.fach.feld.as_mut().unwrap()){
+                    if self.feldansicht.zeigen(ui,self.stand.fach.feld.as_mut().unwrap(),&self.plan){
                         self.anfordern(Aktion::Oeffnen(Datei::Rueckgabe),c)
                     }
                     if self.stand!=alt{
@@ -1600,6 +1600,7 @@ impl App {
                 }
             }
             // Unvollständige Stabzuordnungen bleiben lokal korrigierbar.
+            neu.einbau = old.einbau.clone();
             neu.laengs = old.laengs.clone();
             if neu.lauf != old.lauf {
                 if let Some(l) = &mut neu.laengs {
@@ -1641,21 +1642,15 @@ impl App {
                 self.merke(alt, "Planblatt")
             },
         );
-        if !self.plan.koerper.is_empty() {
-            if let Some(f) = &self.stand.fach.feld {
-                if let Err(e) = self.plan.abgleich(f) {
-                    ui.colored_label(RED, e);
-                }
-            }
-            ui.collapsing("PLAN · Sonderwände und Schichtdecken prüfen",|ui|{
- ui.label("Kontextkörper ohne automatischen Kollisionsnachweis. Betroffene Achsbereiche unter Träger bearbeiten als Sperrbereiche ergänzen und Abgleich dokumentieren.");
- for k in &self.plan.koerper{ui.collapsing(&k.info,|ui|{for zeile in k.beschreibung(){ui.label(zeile);}ui.collapsing("Originaldaten aus PLAN",|ui|{ui.label(k.daten.to_string());});});}
- if let Some(f)=&self.stand.fach.feld{
- if self.stand.fach.formular.is_none(){
- let alt=self.stand.clone();let mut text=f.kontext.clone();
- if ui.add(TextEdit::singleline(&mut text).hint_text("Geometrieabgleich / Beleg")).changed(){self.stand.fach.feld.as_mut().unwrap().kontext=text;self.merke(alt,"Geometrieabgleich")}
- }}
- });
+        if !self.plan.koerper.is_empty()
+            && self.stand.fach.formular.is_none()
+            && self.stand.fach.feld.is_some()
+        {
+            ui.collapsing("PLAN · Sonderwände und Schichtdecken prüfen", |ui| {
+                let alt = self.stand.clone();
+                crate::kollision::dialog(ui, &self.plan, self.stand.fach.feld.as_mut().unwrap());
+                self.merke(alt, "Geometrieabgleich");
+            });
         }
         if self.stand.fach.formular.is_none() && self.stand.fach.feld.is_some() {
             ui.collapsing(
@@ -1672,7 +1667,10 @@ impl App {
                 if let Some(e) = f.schlussfehler(&f.eingabe, &z) {
                     ui.colored_label(RED, e);
                 }
-                let bericht = self.stand.blatt.bericht(f, &f.eingabe, &z);
+                let mut bericht = self.stand.blatt.bericht(f, &f.eingabe, &z);
+                if let Some(raum) = self.feldansicht.abstand(&self.plan, f, &z, false) {
+                    raum.ergaenzen(&mut bericht);
+                }
                 if let Some(fehler) = bericht.fehler.first() {
                     ui.colored_label(RED, fehler);
                 }
