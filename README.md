@@ -68,6 +68,8 @@ Die abgewickelte Längsansicht verteilt sich automatisch auf nummerierte A3-Blä
 
 ## Platten und Wände
 
+Für den gemeinsamen Gebäudelauf gibt es die [Wand-Platten-Anschlüsse und den Vergleich der Bewehrungslagen](docs/Plattenanschluss.md) sowie [Querkraft und Bügel an Platten](docs/Plattenschub.md).
+
 Im [Gesamtmodell](docs/Gebaeude.md) lassen sich Wände und Platten aus einem STRUCT-Bericht gruppieren, gemeinsam bemessen und mit allen Stablisten ausgeben. Zusätzlich stehen die [Pfahlkopfplatten](docs/Pfahlkopf.md) mit einem eigenen räumlichen Stabwerk und Pfahlplan bereit.
 
 Unter **Platten und Wände** lassen sich Schalen aus einem STRUCT-Bericht zum geöffneten PLAN-Projekt übernehmen oder eigene Flächen mit Öffnungen anlegen. REBAR berechnet die Bewehrung in vier Lagen, vergleicht engere Teilungen und gibt die tatsächlichen Staborte samt Zuschnitt aus. Die [Anleitung](docs/Flaechen.md) erklärt die Schnittgrößen, die Eingabe, die unabhängige Durchstanzprüfung und den Export.

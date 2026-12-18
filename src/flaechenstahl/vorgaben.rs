@@ -194,6 +194,7 @@ impl Eingabe {
             Regeln::default()
         };
         if wechsel {
+            self.verbundgrenze_de = None;
             self.rissfaelle.clear();
             self.norm.clear();
             self.quelle.clear();
@@ -231,6 +232,13 @@ impl Eingabe {
             return Err(
                 "Land und Bundesland aus dem Fachstand übernehmen und Regeln zuordnen.".into(),
             );
+        }
+        if self
+            .verbundgrenze_de
+            .as_ref()
+            .is_some_and(|s| land != "DE" || !text(s) || !text(&self.verankerung))
+        {
+            return Err("Für die Begrenzung nach DIN NA 7.3.4 (3) Einzelstäbe im Verbund sowie Verankerung belegen. Nur beim deutschen Ansatz zulässig.".into());
         }
         if !text(&self.norm)
             || !text(&self.quelle)

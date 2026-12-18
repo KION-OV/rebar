@@ -170,6 +170,7 @@ fn leer(f: &Feld) -> bool {
         && f.stahl.is_empty()
         && f.dichte == 0.
         && f.randstahl.is_none()
+        && f.plattenschub.is_none()
         && f.wandanschluss.is_none()
         && f.deckung.is_none()
         && f.rastergrenze.is_none()
@@ -261,29 +262,52 @@ pub(super) struct Sicht {
     pruefung: bool,
     export: String,
 }
-fn titel(f: &Feld, p: &Plan) -> String {
+pub(super) fn titel(f: &Feld, p: &Plan) -> String {
+    if f.herkunft.is_none() {
+        return f.id.clone();
+    }
     let v = f
         .herkunft
         .as_ref()
         .map(|x| x.quelle.as_str())
         .unwrap_or(&f.id);
+    let geschoss = p
+        .hoehen
+        .iter()
+        .enumerate()
+        .find(|(_, q)| q.platte.as_deref() == Some(v) || q.dach.as_deref() == Some(v));
     let ort = p
         .teile
         .iter()
         .find(|t| t.token == v)
         .and_then(|t| p.ebenen.get(t.geschoss))
+        .or_else(|| geschoss.and_then(|(i, _)| p.ebenen.get(i)))
         .cloned()
         .unwrap_or_else(|| format!("z = {:.2} m", f.nullpunkt_m[2]));
     let i = f.id.char_indices().rev().nth(7).map_or(0, |(i, _)| i);
     format!(
         "{} · {} · {:.0} mm · {}",
         ort,
-        if f.eingabe.wand { "Wand" } else { "Platte" },
+        if f.eingabe.wand {
+            "Wand"
+        } else if geschoss.is_some_and(|(_, q)| q.dach.as_deref() == Some(v)) {
+            "Dachplatte"
+        } else {
+            "Platte"
+        },
         f.dicke_mm,
         &f.id[i..]
     )
 }
 impl Sicht {
+    pub(super) fn auswahl(&self) -> &BTreeSet<String> {
+        &self.ziel
+    }
+    pub(super) fn neu_berechnen(&mut self, ids: BTreeSet<String>) {
+        self.wechseln();
+        self.ziel = ids;
+        self.gruppe = None;
+    }
     fn wechseln(&mut self) {
         self.start = None;
         self.werte.clear();

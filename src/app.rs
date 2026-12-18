@@ -89,6 +89,7 @@ pub struct App {
     flaechenansicht: crate::flaechen::Sicht,
     fundamentansicht: crate::fundament::Sicht,
     pfahlkopfansicht: crate::pfahlkopf::Sicht,
+    anschlussansicht: crate::flaechen::plattenanschluss::Sicht,
     spannstahlansicht: crate::spannstahl::Sicht,
     zugbandansicht: crate::zugband::Sicht,
     stuetzenansicht: crate::stuetzenkorb::Sicht,
@@ -157,6 +158,7 @@ impl App {
             flaechenansicht: Default::default(),
             fundamentansicht: Default::default(),
             pfahlkopfansicht: Default::default(),
+            anschlussansicht: Default::default(),
             spannstahlansicht: Default::default(),
             zugbandansicht: Default::default(),
             stuetzenansicht: Default::default(),
@@ -309,6 +311,7 @@ impl App {
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
         self.pfahlkopfansicht = Default::default();
+        self.anschlussansicht = Default::default();
         self.spannstahlansicht = Default::default();
         self.zugbandansicht = Default::default();
         self.stuetzenansicht = Default::default();
@@ -461,6 +464,7 @@ impl App {
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
         self.pfahlkopfansicht = Default::default();
+        self.anschlussansicht = Default::default();
         self.spannstahlansicht = Default::default();
         self.zugbandansicht = Default::default();
         self.stuetzenansicht = Default::default();
@@ -1242,7 +1246,7 @@ impl App {
                     let alt=self.stand.clone();
                     let titel=match seite{
                         Seite::Fundamente=>{self.fundamentansicht.zeigen(ui,&self.plan,&mut self.stand.fundament);"Fundamentbewehrung"}
-                        Seite::Flaechen=>{self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);"Flächenbewehrung"}
+                        Seite::Flaechen=>{self.anschlussansicht.zeigen(ui,&self.plan,&self.stand.flaechen,&mut self.stand.plattenanschluesse);self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);"Flächenbewehrung"}
                         Seite::Pfahlkopf=>{self.pfahlkopfansicht.zeigen(ui,&self.plan,&mut self.stand.pfahlkopf);"Pfahlkopfbewehrung"}
                         Seite::Spannstahl=>{self.spannstahlansicht.zeigen(ui,&self.plan,&mut self.stand.spannstahl);"Spannstahlbewehrung"}
                         Seite::Zugband=>{self.zugbandansicht.zeigen(ui,&self.plan,&mut self.stand.zugband);"Zugbandbewehrung"}

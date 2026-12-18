@@ -274,6 +274,22 @@ fn stoff(ui: &mut Ui, v: &mut Eingabe) {
     zahl(ui, "fctm [MPa]", &mut v.fctm, 0.1);
     zahl(ui, "Ecm [MPa]", &mut v.ecm, 100.);
     zahl(ui, "fct,eff bei Rissbildung [MPa]", &mut v.fct_eff, 0.05);
+    if v.land == "DE" {
+        let mut ja = v.verbundgrenze_de.is_some();
+        if ui
+            .checkbox(
+                &mut ja,
+                "Rissabstand für Einzelstäbe begrenzen · DIN NA 7.3.4 (3)",
+            )
+            .changed()
+        {
+            v.verbundgrenze_de = ja.then(String::new);
+        }
+        if let Some(beleg) = &mut v.verbundgrenze_de {
+            ui.small("Nur bei enger Teilung nach (7.11). Die separate Schrägrisskontrolle bleibt ungekürzt. Verbund, Lage und fct,eff je Bauteil belegen.");
+            ui.add(egui::TextEdit::singleline(beleg).hint_text("Fundstelle oder Planverweis"));
+        }
+    }
     zahl(ui, "Bewehrung fyk [MPa]", &mut v.fyk, 10.);
     zahl(ui, "Zulässige Stahlzugdehnung [‰]", &mut v.eps_ud, 0.5);
     zahl(
@@ -551,6 +567,9 @@ pub fn bericht(e: &Ergebnis) -> String {
         &mut s,
         &format!("Regeln und Baustoffe · {} · {}", v.quelle, v.nachweis),
     );
+    if let Some(beleg) = &v.verbundgrenze_de {
+        par(&mut s,&format!("DIN NA 7.3.4 (3) · Einzelstäbe im Verbund. Bei (7.11) höchstens σs · Ø / (3,6 · fct,eff). Beleg {beleg}"));
+    }
     par(
         &mut s,
         &format!(

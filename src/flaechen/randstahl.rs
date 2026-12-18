@@ -168,7 +168,7 @@ fn abstand(p: Ort, a: Ort, b: Ort) -> f64 {
     ))
 }
 // Minimum an vier Seiten des Parameterquadrats oder im Inneren.
-fn dist(a: Ort, b: Ort, c: Ort, d: Ort) -> f64 {
+pub(super) fn dist(a: Ort, b: Ort, c: Ort, d: Ort) -> f64 {
     let u = minus(b, a);
     let v = minus(d, c);
     let w = minus(a, c);

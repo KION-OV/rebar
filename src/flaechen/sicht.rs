@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 #[derive(Default)]
 pub struct Sicht {
     gebaeude: super::gebaeude::Sicht,
+    lagenwahl: super::lagenwahl::Sicht,
     aktiv: usize,
     seite: usize,
     lage: usize,
@@ -42,11 +43,14 @@ fn optional(ui: &mut Ui, name: &str, v: &mut Option<f64>) {
         ui.add(DragValue::new(q).suffix(" mm").speed(1.));
     }
 }
-fn grundlage(ui: &mut Ui, f: &mut Feld) {
+fn grundlage(ui: &mut Ui, f: &mut Feld, p: &Plan) {
     if let Some(h) = &f.herkunft {
         ui.strong(format!(
             "{} · {} · {} · {}",
-            h.id, h.land, h.region, h.stoff
+            gebaeude::titel(f, p),
+            h.land,
+            h.region,
+            h.stoff
         ));
         ui.label(&h.regel);
         if h.probe {
@@ -517,6 +521,10 @@ fn ergebnisse(
         ui.separator();
         crate::plattenverformung::anzeigen(ui, q);
     }
+    if let Some(q) = &e.plattenschub {
+        ui.separator();
+        super::plattenschub::anzeigen(ui, q);
+    }
     if let Some(q) = &e.randstahl {
         ui.separator();
         super::randstahl::anzeigen(ui, q);
@@ -645,6 +653,7 @@ impl Sicht {
                             f.durchstanzen = alt.durchstanzen.clone();
                             f.deckung = alt.deckung.clone();
                             f.randstahl = alt.randstahl.clone();
+                            f.plattenschub = alt.plattenschub.clone();
                             f.verformung = alt.verformung.clone();
                             if f.wandabgleich
                                 .as_ref()
@@ -698,10 +707,12 @@ impl Sicht {
                 self.aktiv = self.aktiv.min(felder.len() - 1);
                 let vorher = self.aktiv;
                 ComboBox::from_id_salt("platte")
-                    .selected_text(&felder[self.aktiv].id)
+                    .width(ui.available_width().min(360.))
+                    .selected_text(gebaeude::titel(&felder[self.aktiv], p))
                     .show_ui(ui, |ui| {
                         for (i, f) in felder.iter().enumerate() {
-                            ui.selectable_value(&mut self.aktiv, i, &f.id);
+                            ui.selectable_value(&mut self.aktiv, i, gebaeude::titel(f, p))
+                                .on_hover_text(&f.id);
                         }
                     });
                 if vorher != self.aktiv {
@@ -770,6 +781,18 @@ impl Sicht {
             self.deckungsgeometrie = None;
             self.loeschen = false;
         }
+        if let Some(ids) =
+            self.lagenwahl
+                .zeigen(ui, p, felder, &mut self.aktiv, self.gebaeude.auswahl())
+        {
+            self.result = None;
+            self.arbeit = None;
+            self.deckungsgeometrie = None;
+            if !ids.is_empty() {
+                self.gebaeude.neu_berechnen(ids);
+            }
+            self.loeschen = false;
+        }
         let Some(f) = felder.get_mut(self.aktiv) else {
             ui.label("Ein eigenes Feld anlegen oder die Platten und Wände aus dem STRUCT-Gesamtmodell des geöffneten PLAN-Projekts auswählen.");
             return;
@@ -789,6 +812,7 @@ impl Sicht {
                     "Verformung"
                 },
                 "Plan und Nachweise",
+                "Plattenschub",
             ]
             .iter()
             .enumerate()
@@ -810,7 +834,7 @@ impl Sicht {
             });
         }
         match self.seite {
-            0 => grundlage(ui, f),
+            0 => grundlage(ui, f, p),
             1 => geometrie_eingabe(ui, f),
             2 => lastwerte(ui, f, &mut self.filter, &mut self.nummer),
             3 => {
@@ -855,6 +879,7 @@ impl Sicht {
                     }
                 }
             }
+            9 => super::plattenschub::zeigen(ui, f),
             5 => match ec2::lagen(&f.eingabe, f.dicke_mm).and_then(|l| geometrie::verlegen(f, l)) {
                 Ok(plan) => {
                     let mut daten = f.randstahl.take();

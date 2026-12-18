@@ -148,6 +148,60 @@ fn csv(daten: &[(&Feld, &Ergebnis)]) -> String {
                 out.push_str("\r\n");
             }
         }
+        if let Some(q) = &e.plattenschub {
+            let n = |x: f64| format!("{x:.6}").replace('.', ",");
+            let opt = |x: Option<f64>| x.map(n).unwrap_or_default();
+            for (i, s) in q.staebe.iter().enumerate() {
+                let achse = s
+                    .punkte_m
+                    .iter()
+                    .map(|p| {
+                        p.iter()
+                            .map(|x| format!("{x:.8}").replace('.', ","))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let mut werte = vec![
+                    "Entwurf".into(),
+                    praxis(&f.id),
+                    f.land.clone(),
+                    praxis(&f.region),
+                    e.stand.clone(),
+                    praxis(&f.stahl),
+                    "Schubbügel".into(),
+                    s.pos.to_string(),
+                    (e.plan.staebe.len()
+                        + e.randstahl.as_ref().map_or(0, |v| v.staebe.len())
+                        + i
+                        + 1)
+                    .to_string(),
+                    n(s.d),
+                    n(s.mm),
+                ];
+                for p in [s.punkte_m.first(), s.punkte_m.last()]
+                    .into_iter()
+                    .flatten()
+                {
+                    werte.extend(p.iter().map(|x| format!("{x:.7}").replace('.', ",")));
+                }
+                werte.extend([
+                    n(s.kg),
+                    e.offen.len().to_string(),
+                    e.fehlerzahl().to_string(),
+                    praxis(&s.form),
+                    opt(s.rolle_mm),
+                    opt(s.schenkel_mm),
+                    opt(s.achshoehe_mm),
+                    n(s.lbd_mm),
+                    praxis(&s.bezug),
+                    praxis(&achse),
+                ]);
+                out.push_str(&werte.join(";"));
+                out.push_str("\r\n");
+            }
+        }
     }
     out
 }
@@ -173,6 +227,14 @@ fn dxf(daten: &[(&Feld, &Ergebnis)]) -> String {
             let layer = format!("{prefix}_RAND_{q}");
             for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
                 linie(&mut o, &layer, f.global(a, 0.), f.global(b, 0.));
+            }
+        }
+        if let Some(q) = &e.plattenschub {
+            for st in &q.staebe {
+                let layer = format!("{prefix}_SCHUB_P{}", st.pos);
+                for p in st.punkte_m.windows(2) {
+                    linie(&mut o, &layer, p[0], p[1]);
+                }
             }
         }
         for st in &e.plan.staebe {
@@ -337,6 +399,9 @@ th:first-child,td:first-child{text-align:left}th{background:#e8f2f4}thead{displa
             }
         }
         out.push_str(&ec2::bericht(&e.nachweis));
+        if let Some(q) = &e.plattenschub {
+            out.push_str(&plattenschub::bericht(q));
+        }
         if let Some(q) = &e.randstahl {
             out.push_str(&randstahl::bericht(q));
         }

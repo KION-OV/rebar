@@ -75,6 +75,8 @@ pub struct Eingabe {
     rissfaelle: Vec<zwang::Fall>,
     zwang: String,
     verankerung: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verbundgrenze_de: Option<String>,
     stand: String,
 }
 
@@ -133,6 +135,13 @@ impl Eingabe {
     }
     pub(crate) fn gzg_material(&self) -> [f64; 4] {
         [self.ecm, self.fctm, self.fct_eff, self.phi_eff]
+    }
+    pub(crate) fn schubwerte(&self) -> [f64; 5] {
+        let r = &self.regeln;
+        [r.crdc, r.schub_k1, r.v_600, r.v_800, self.fctm]
+    }
+    pub(crate) fn schubdeckung(&self) -> f64 {
+        self.c_soll
     }
     pub(crate) fn groesstkorn(&self) -> f64 {
         self.korndurchmesser
@@ -207,9 +216,15 @@ struct Querschnitt {
 #[derive(Clone, Debug, Serialize)]
 pub struct Ergebnis {
     #[serde(skip)]
+    pub(crate) schub_ueber: bool,
+    #[serde(skip)]
+    pub(crate) rechnung_offen: bool,
+    #[serde(skip)]
     pub(crate) anschluss: [crate::wandanschluss::Spitze; 4],
     #[serde(skip)]
     pub(crate) ungesichert: bool,
+    #[serde(skip)]
+    pub(crate) schub_lasten: BTreeMap<(usize, String), [f64; 4]>,
     pub je_element: BTreeMap<usize, [f64; 4]>,
     pub offen: Vec<String>,
     pub fehler: Vec<String>,
@@ -226,7 +241,7 @@ pub struct Ergebnis {
     fcd_mpa: f64,
     fcd_feld_mpa: f64,
     fyd_mpa: f64,
-    maxima: [f64; 4],
+    pub(crate) maxima: [f64; 4],
     erstriss: Vec<zwang::Wert>,
     spitzen: BTreeMap<String, Spitze>,
     anzahl: usize,
@@ -244,6 +259,8 @@ struct Spitze {
 
 #[derive(Clone, Debug, Default)]
 struct Auswertung {
+    schub_ueber: bool,
+    rechnung_offen: bool,
     anschluss: [[f64; 2]; 4],
     ungesichert: bool,
     // Pro Fall, Abschnitt und Lage wird der maßgebende Befund behalten.
@@ -308,7 +325,15 @@ pub fn rechnen(
     region: &str,
     faelle: &[Last],
 ) -> R<Ergebnis> {
-    auswerten(v, dicke_mm, land, region, faelle, v.teilung_mm.map(Some))
+    auswerten(
+        v,
+        dicke_mm,
+        land,
+        region,
+        faelle,
+        v.teilung_mm.map(Some),
+        false,
+    )
 }
 
 /// Nach der Einteilung liegt die tatsächliche Teilung häufig etwas unter
@@ -325,7 +350,30 @@ pub fn rechnen_mit_raster(
     if raster_mm == v.teilung_mm.map(Some) {
         return rechnen(v, dicke_mm, land, region, faelle);
     }
-    auswerten(v, dicke_mm, land, region, faelle, raster_mm)
+    auswerten(v, dicke_mm, land, region, faelle, raster_mm, false)
+}
+
+/// Rechenhilfe für die Suche. Weder Bestätigung setzen noch hierdurch einen
+/// exportierbaren Nachweis erzeugen. Jede Auswahl wird erneut geprüft.
+pub(crate) fn vorbemessen(
+    v: &Eingabe,
+    h: f64,
+    land: &str,
+    region: &str,
+    faelle: &[Last],
+    raster: [Option<f64>; 4],
+) -> R<Ergebnis> {
+    if !v.stand.is_empty() {
+        return Err("Varianten brauchen einen eigenen, unbestätigten Eingabestand.".into());
+    }
+    auswerten(v, h, land, region, faelle, raster, true)
+}
+impl Ergebnis {
+    pub(crate) fn massgebend(&self) -> impl Iterator<Item = (&str, f64, &Last)> {
+        self.spitzen
+            .iter()
+            .map(|(k, z)| (k.as_str(), z.ausnutzung, &z.eingang))
+    }
 }
 
 fn auswerten(
@@ -335,8 +383,13 @@ fn auswerten(
     region: &str,
     faelle: &[Last],
     raster_mm: [Option<f64>; 4],
+    vorschau: bool,
 ) -> R<Ergebnis> {
-    let mut q = eingabe.querschnitt(dicke_mm, land, region)?;
+    let mut q = if vorschau {
+        eingabe.daten(dicke_mm, land, region)?
+    } else {
+        eingabe.querschnitt(dicke_mm, land, region)?
+    };
     let mut ausgefuehrt = eingabe.clone();
     let mut vollstaendig = true;
     for (i, schritt) in raster_mm.into_iter().enumerate() {
@@ -411,8 +464,11 @@ fn auswerten(
         );
     }
     let mut out = Ergebnis {
+        schub_ueber: false,
+        rechnung_offen: !vollstaendig,
         anschluss: Default::default(),
         ungesichert: false,
+        schub_lasten: BTreeMap::new(),
         je_element: BTreeMap::new(),
         offen: vec![],
         fehler: vec![],
@@ -443,6 +499,7 @@ fn auswerten(
     for art in [GZT, SELTEN, HAEUFIG, DAUER] {
         let Some(faelle) = klassen.get(art) else {
             if art != HAEUFIG || v.haeufig_riss {
+                out.rechnung_offen = true;
                 out.offen
                     .push(format!("{art} fehlt für die gesamte Fläche."));
             }
@@ -458,6 +515,7 @@ fn auswerten(
             }
         }
         if n > 0 {
+            out.rechnung_offen = true;
             out.offen.push(format!(
                 "{art} · {n} Elemente mit unvollständiger Lastfallabdeckung."
             ));
@@ -485,9 +543,15 @@ fn auswerten(
         let a = cache
             .entry(key)
             .or_insert_with(|| nachweise::satz(v, &q, f));
+        out.schub_ueber |= a.schub_ueber;
+        out.rechnung_offen |= a.rechnung_offen || a.ungesichert || a.fehlt;
         if f.art == GZT {
             if a.fehlt {
                 out.ohne_bedarf.insert(f.element);
+            }
+            if !v.wand && !a.fehlt && !a.ungesichert {
+                out.schub_lasten
+                    .insert((f.element, f.fall.clone()), a.betrag);
             }
             let h = out.je_element.entry(f.element).or_default();
             out.ungesichert |= a.ungesichert;

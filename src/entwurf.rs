@@ -17,6 +17,8 @@ const LIMIT: u64 = 128 * 1024 * 1024;
 pub struct Stand {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flaechen: Vec<crate::flaechen::Feld>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plattenanschluesse: Vec<crate::flaechen::plattenanschluss::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fundament: Option<crate::fundament::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +50,7 @@ struct Datei {
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     crate::flaechen::pruefe_zuordnung(&s.flaechen, p)?;
+    crate::flaechen::plattenanschluss::zuordnung(&s.flaechen, &s.plattenanschluesse)?;
     if s.pfahlkopf.as_ref().is_some_and(|v| !v.passt(p)) {
         return Err("Pfahlkopfprojekt oder Revision abweichend.".into());
     }

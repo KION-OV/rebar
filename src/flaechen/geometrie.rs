@@ -18,7 +18,7 @@ fn distanz(p: Punkt, a: Punkt, b: Punkt) -> f64 {
 }
 /// Kürzeste Strecke zwischen einer verlegten Stabachse und dem Betonrand.
 /// Die Kapsel um das gerade Stabende ist konservativ gegenüber dem ebenen Schnitt.
-fn distanz_rand(a: Punkt, b: Punkt, c: Punkt, d: Punkt) -> f64 {
+pub(super) fn distanz_rand(a: Punkt, b: Punkt, c: Punkt, d: Punkt) -> f64 {
     if schnitt(a, b, c, d) {
         0.
     } else {

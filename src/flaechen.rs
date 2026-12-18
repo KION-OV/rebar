@@ -12,6 +12,11 @@ mod daten;
 mod gebaeude;
 mod geometrie;
 mod import;
+mod lagenwahl;
+#[path = "plattenanschluss.rs"]
+pub(crate) mod plattenanschluss;
+#[path = "plattenschub.rs"]
+mod plattenschub;
 pub(crate) mod randstahl;
 mod sicht;
 #[cfg(test)]
@@ -109,6 +114,8 @@ pub struct Feld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     randstahl: Option<randstahl::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    plattenschub: Option<plattenschub::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     verformung: Option<crate::plattenverformung::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wandabgleich: Option<crate::wandabgleich::Eingabe>,
@@ -146,6 +153,7 @@ impl Default for Feld {
             durchstanzen: None,
             deckung: None,
             randstahl: None,
+            plattenschub: None,
             verformung: None,
             wandabgleich: None,
             wandanschluss: None,
@@ -242,6 +250,9 @@ impl Feld {
         }
         if let Some(v) = &self.wandanschluss {
             stand = hash(&("Wandanschluss", &stand, v));
+        }
+        if let Some(v) = &self.plattenschub {
+            stand = hash(&("Plattenschub/1", &stand, v));
         }
         stand
     }
@@ -639,8 +650,19 @@ impl Feld {
                 self.id
             ));
         }
+        self.details(Some(stand))
+    }
+    // Ein Variantenlauf erhält weder einen bestätigten Eingabestand noch
+    // eine zum Planexport passende Ergebniskennung.
+    fn details(&self, bestaetigung: Option<String>) -> R<Ergebnis> {
         let (plan, lasten) = self.vorbereiten()?;
-        let nachweis = ec2::rechnen_mit_raster(
+        let berechnen = if bestaetigung.is_some() {
+            ec2::rechnen_mit_raster
+        } else {
+            ec2::vorbemessen
+        };
+        let stand = bestaetigung.unwrap_or_default();
+        let nachweis = berechnen(
             &self.eingabe,
             self.dicke_mm,
             &self.land,
@@ -672,6 +694,13 @@ impl Feld {
             None
         };
         let (randstahl, mut wandanschluss) = self.zusatzstaebe(&plan, Some(&nachweis))?;
+        let plattenschub = if let Some(v) = &self.plattenschub {
+            let q = plattenschub::rechnen(v, self, &plan, &lasten, &nachweis, randstahl.as_ref())?;
+            offen.extend(q.offen.iter().cloned());
+            Some(q)
+        } else {
+            None
+        };
         if let Some(e) = &randstahl {
             offen.extend(e.offen.iter().cloned())
         }
@@ -747,6 +776,7 @@ impl Feld {
             durchstanzen,
             deckung,
             randstahl,
+            plattenschub,
             verformung,
             wandabgleich,
             wandanschluss,
@@ -800,6 +830,8 @@ struct Ergebnis {
     #[serde(skip_serializing_if = "Option::is_none")]
     randstahl: Option<randstahl::Ergebnis>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    plattenschub: Option<plattenschub::Ergebnis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     verformung: Option<crate::plattenverformung::Ergebnis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     wandabgleich: Option<crate::wandabgleich::Ergebnis>,
@@ -809,13 +841,18 @@ struct Ergebnis {
 }
 impl Ergebnis {
     fn kg(&self) -> f64 {
-        self.plan.kg + self.randstahl.as_ref().map_or(0., |r| r.kg)
+        self.plan.kg
+            + self.plattenschub.as_ref().map_or(0., |r| r.kg)
+            + self.randstahl.as_ref().map_or(0., |r| r.kg)
     }
     fn anzahl(&self) -> usize {
-        self.plan.staebe.len() + self.randstahl.as_ref().map_or(0, |r| r.staebe.len())
+        self.plan.staebe.len()
+            + self.plattenschub.as_ref().map_or(0, |r| r.staebe.len())
+            + self.randstahl.as_ref().map_or(0, |r| r.staebe.len())
     }
     fn positionen(&self) -> usize {
         self.plan.positionen.len()
+            + self.plattenschub.as_ref().map_or(0, |r| r.anzahl())
             + self.randstahl.as_ref().map_or(0, |r| {
                 r.staebe
                     .iter()
@@ -826,6 +863,7 @@ impl Ergebnis {
     }
     fn fehlerzahl(&self) -> usize {
         self.nachweis.fehler.len()
+            + self.plattenschub.as_ref().map_or(0, |v| v.fehler.len())
             + self.durchstanzen.as_ref().map_or(0, |v| v.fehler.len())
             + self.deckung.as_ref().map_or(0, |v| v.fehler.len())
             + self.randstahl.as_ref().map_or(0, |v| v.fehler.len())
@@ -836,6 +874,10 @@ impl Ergebnis {
     fn hinweise(&self) -> impl Iterator<Item = &String> {
         self.offen.iter().filter(|v| {
             !self.nachweis.offen.contains(v)
+                && !self
+                    .plattenschub
+                    .as_ref()
+                    .is_some_and(|s| s.offen.contains(v))
                 && !self
                     .wandanschluss
                     .as_ref()

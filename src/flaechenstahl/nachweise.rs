@@ -277,6 +277,7 @@ fn schub(v: &Eingabe, q: &Querschnitt, k: [f64; 8], out: &mut Auswertung) {
                 dez(v_ed),dez(v_rd),dez(d_min),rho,dez(faktor),dez(scp),dez(vmin)));
     if eta > 1. + 1e-8 {
         if verankert {
+            out.schub_ueber = true;
             out.fehler.insert("Querkraft über dem angesetzten Vergleichswiderstand. Richtungsnachweis oder Schubbewehrung erforderlich".into());
         } else {
             out.offen.insert(
@@ -301,6 +302,7 @@ fn gzg(v: &Eingabe, q: &Querschnitt, f: &Last, out: &mut Auswertung) {
     let e = v.ecm / if lang { 1. + v.phi_eff } else { 1. };
     let gesetz = Gesetz::Gzg(e / 1000.);
     let Ok(l) = loesen(q, k, q.a, gesetz, None) else {
+        out.rechnung_offen = true;
         out.offen.insert(format!(
             "{} · Im gerissenen Zustand konnte das Kräftegleichgewicht nicht bestätigt werden",
             f.art
@@ -394,6 +396,7 @@ fn risse(
     let brutto = |i: usize, sign: f64| k[i] / q.h + sign * 6000. * k[i + 3] / (q.h * q.h);
     let gross = [brutto(0, orient), brutto(1, orient), brutto(2, orient)];
     let mut sr = [0.; 2];
+    let mut sr_unbegrenzt = [0.; 2];
     let mut ds = [0.; 2];
     for j in 0..2 {
         let i = 2 * seite + j;
@@ -419,6 +422,7 @@ fn risse(
         let weit = v.teilung_mm[i] > 5. * a;
         if !zug || hc < a - 1e-8 {
             sr[j] = 1.3 * q.h;
+            sr_unbegrenzt[j] = sr[j];
             if zug {
                 out.offen.insert(format!("{} · Stabachse außerhalb des rechnerischen Wirkungsbereichs. Rissabstand mit oberem Grenzwert vergleichen",LAGEN[i]));
             } else {
@@ -432,9 +436,14 @@ fn risse(
             }
         } else if weit {
             sr[j] = 1.3 * ht;
+            sr_unbegrenzt[j] = sr[j];
         } else {
             let rho = q.a[i] / (1000. * hc);
             sr[j] = r.riss_k3 * (a - dg / 2.) + r.riss_k14 * dg / rho;
+            sr_unbegrenzt[j] = sr[j];
+            if de && v.verbundgrenze_de.is_some() {
+                sr[j] = sr[j].min(ss * dg / (3.6 * v.fct_eff));
+            }
         }
         if dick {
             out.offen.insert(
@@ -456,7 +465,16 @@ fn risse(
                 dez(ds[j] * 1000.),
                 dez(hc),
                 dez(ss),
-                if weit { " · weite Teilung" } else { "" }
+                if sr[j] < sr_unbegrenzt[j] {
+                    format!(
+                        " · NA 7.3.4 (3), ohne Begrenzung {} mm",
+                        dez(sr_unbegrenzt[j])
+                    )
+                } else if weit {
+                    " · weite Teilung".into()
+                } else {
+                    String::new()
+                }
             ),
         );
         if wk > v.w_max + 1e-8 {
@@ -471,7 +489,9 @@ fn risse(
         let theta = 0.5 * (2. * gross[2]).atan2(gross[0] - gross[1]);
         let (s, c) = (theta.sin().abs(), theta.cos().abs());
         if c.min(s) > 15_f64.to_radians().sin() {
-            let sdiag = 1. / (c / sr[0] + s / sr[1]);
+            // Für die zusätzliche Randdehnungshülle keinen Vorteil aus einer
+            // kleinen Stahlspannung nur in einer Hauptrichtung ableiten.
+            let sdiag = 1. / (c / sr_unbegrenzt[0] + s / sr_unbegrenzt[1]);
             let dif = haupt(rand)[0].max(0.) / 1000.;
             let wk = sdiag * dif;
             let name = ["Unten", "Oben"][seite];
