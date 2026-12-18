@@ -19,6 +19,7 @@ mod ermuedung;
 mod fach;
 mod flaechen;
 mod flaechenstahl;
+mod fundament;
 mod kollision;
 mod kplan;
 mod laengs;
@@ -31,6 +32,7 @@ mod profil;
 mod projekt;
 mod rechenlauf;
 mod schnittkraft;
+mod schubfuge;
 mod stossbereich;
 mod verbund;
 mod verlegung;
@@ -48,6 +50,7 @@ fn main() -> Result<(), String> {
     let mut bild = None;
     let mut ausgabe = None;
     let mut flaechenplan = None;
+    let mut fundamentplan = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -63,6 +66,11 @@ fn main() -> Result<(), String> {
                 flaechenplan = Some(PathBuf::from(
                     args.next()
                         .ok_or("Dateiname mit .html, .dxf, .json oder .csv fehlt.")?,
+                ));
+            }
+            Some("--fundamentplan") if fundamentplan.is_none() => {
+                fundamentplan = Some(PathBuf::from(
+                    args.next().ok_or("Dateiname mit .html oder .json fehlt.")?,
                 ));
             }
             Some("--check-astra") => return astra::Astra::probe(),
@@ -88,7 +96,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -127,6 +135,24 @@ fn main() -> Result<(), String> {
             return Err("--entwurf erfordert eine PLAN-Datei.".into());
         }
         stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
+    if let Some(path) = fundamentplan {
+        if ausgabe.is_some() || flaechenplan.is_some() || pruefen || bild.is_some() {
+            return Err("Fundamentplan als eigenen Auftrag starten.".into());
+        }
+        let s = stand
+            .as_ref()
+            .ok_or("Einen gespeicherten Fundamententwurf laden.")?;
+        s.fach.aktuell(&quelle)?;
+        fundament::ausgeben(
+            &path,
+            &quelle,
+            s.fundament
+                .as_ref()
+                .ok_or("In diesem Entwurf sind keine Fundamente vorhanden.")?,
+        )?;
+        println!("Fundamentplan gespeichert · {}", path.display());
+        return Ok(());
     }
     if let Some(path) = flaechenplan {
         if ausgabe.is_some() || pruefen || bild.is_some() {

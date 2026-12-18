@@ -116,6 +116,8 @@ pub struct Eingabe {
     deckung: Option<crate::deckung::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stossbereich: Option<crate::stossbereich::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schubfuge: Option<crate::schubfuge::Eingabe>,
     anschluss: String,
     lager: [lager::Ende; 2],
 }
@@ -402,6 +404,9 @@ impl Eingabe {
             self.manuell.push(Last::default())
         }
         dauerhaft::eingabe(ui, self, bl, f);
+        ui.collapsing("6.2.5 · Schubfuge zwischen Betonierabschnitten", |ui| {
+            crate::schubfuge::zeigen(ui, &mut self.schubfuge, bl, f)
+        });
         ui.collapsing("8.7 · Übergreifungsstöße und Querbewehrung", |ui| {
             crate::stossbereich::zeigen(ui, &mut self.stossbereich, bl, f)
         });
@@ -622,6 +627,9 @@ impl Eingabe {
                 let mut teil = Bericht::default();
                 self.rechnen(bl, f, v, z, &mut teil);
                 if self.aktiv{
+                    if let Some(vorgabe)=&self.schubfuge{
+                        crate::schubfuge::pruefen(vorgabe,bl,f,v,z,&mut teil);
+                    }
                     if let Some(q)=&self.stossbereich{
                         crate::stossbereich::pruefen(q,bl,f,v,z,&mut teil);
                     }else if f.laengs.as_ref().is_some_and(|x|!x.stoesse.is_empty()){

@@ -2,7 +2,9 @@
 
 **Bewehrungsplanung** · Entwicklungsstand 0.1.0
 
-Bügel für einen geraden Rechteckträger verlegen und dieselben Positionen im räumlichen Modell, im Schnitt und im Listenauszug prüfen.
+Bewehrung für Träger, Platten, Wände und rechteckige Einzelfundamente planen. Die Fachentwürfe bleiben an die PLAN-Revision gebunden. Die Bemessung verwendet die erste Eurocode-Generation. Offene Nachweise und die Geltung der nationalen Regeln sind vor einer Nutzung im Bauprojekt zu klären.
+
+Für [Fundamente](docs/Fundament.md) stehen der Import aus STRUCT, die Eingabe am Bauteil und ein eigener Plan zur Verfügung. Mit `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --fundamentplan Fundamentplan.html` lässt sich ein bestätigter Rechenstand auch als HTML oder mit der Endung `.json` als Datensatz ausgeben. Die [Schubfuge nach Abschnitt 6.2.5](docs/Schubfuge.md) gehört zur Trägereingabe.
 
 [Arbeitsablauf](#ausprobieren) · [Produktziel](docs/Produkt.md) · [Websitetext](docs/Website.md) · [Arbeitspakete](docs/Arbeitspakete.md) · [Design](docs/Design.md) · [PLAN und Astra](docs/Anbindung.md)
 

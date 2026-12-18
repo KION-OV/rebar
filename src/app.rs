@@ -21,6 +21,7 @@ use std::{
 pub enum Seite {
     Arbeit,
     Flaechen,
+    Fundamente,
     Modell,
     Projekt,
     Verlauf,
@@ -31,6 +32,7 @@ impl Seite {
         match self {
             Self::Arbeit => TITEL,
             Self::Flaechen => "Platten und Wände",
+            Self::Fundamente => "Fundamente",
             Self::Modell => "Grundriss und Objekte",
             Self::Projekt => "Projektstand",
             Self::Verlauf => "Bearbeitungsverlauf",
@@ -77,6 +79,7 @@ pub struct App {
     ki: crate::astra::Astra,
     feldansicht: crate::verlegung::Ansicht,
     flaechenansicht: crate::flaechen::Sicht,
+    fundamentansicht: crate::fundament::Sicht,
     menu: Menu,
     grat: bool,
     schmal: bool,
@@ -140,6 +143,7 @@ impl App {
             ki: crate::astra::Astra::neu(),
             feldansicht: Default::default(),
             flaechenansicht: Default::default(),
+            fundamentansicht: Default::default(),
             menu,
             grat,
             seite,
@@ -287,6 +291,7 @@ impl App {
         self.stand = Self::anfang(&self.plan);
         self.feldansicht = Default::default();
         self.flaechenansicht = Default::default();
+        self.fundamentansicht = Default::default();
         self.gesichert = self.stand.clone();
         self.historie.clear();
         self.wieder.clear();
@@ -434,6 +439,7 @@ impl App {
     }
     pub fn laden(&mut self, s: Stand) {
         self.flaechenansicht = Default::default();
+        self.fundamentansicht = Default::default();
         self.feldansicht = Default::default();
         self.ki = crate::astra::Astra::neu();
         self.stand = s.clone();
@@ -451,6 +457,8 @@ impl App {
         self.weg(
             if !self.stand.flaechen.is_empty() && self.stand.fach.feld.is_none() {
                 Seite::Flaechen
+            } else if self.stand.fundament.is_some() && self.stand.fach.feld.is_none() {
+                Seite::Fundamente
             } else {
                 Seite::Arbeit
             },
@@ -537,6 +545,10 @@ impl App {
             (
                 "Platten und Wände · Flächenbewehrung · EC2",
                 Seite::Flaechen,
+            ),
+            (
+                "Fundamente · Einzelfundament · Sohlpressung · Durchstanzen · EC2",
+                Seite::Fundamente,
             ),
             ("Projektstand", Seite::Projekt),
             (
@@ -807,6 +819,7 @@ impl App {
                                     ),
                                     (BEREICH, Seite::Arbeit),
                                     ("Platten und Wände", Seite::Flaechen),
+                                    ("Fundamente", Seite::Fundamente),
                                     ("Verlauf", Seite::Verlauf),
                                     ("Hilfe", Seite::Hilfe),
                                 ] {
@@ -863,6 +876,7 @@ impl App {
                             &[
                                 (Seite::Arbeit, ID, BEREICH, SYMBOL),
                                 (Seite::Flaechen, "flaechen", "Platten und Wände", 5),
+                                (Seite::Fundamente, "fundamente", "Fundamente", 6),
                             ],
                         ),
                         (
@@ -1165,6 +1179,16 @@ impl App {
             ui.set_width(ui.available_width());
             if seite==Seite::Arbeit&&self.projektleiste(ui,c){return}
             match seite{
+                Seite::Fundamente=>{
+                    let alt=self.stand.clone();
+                    self.fundamentansicht.zeigen(ui,&self.plan,&mut self.stand.fundament);
+                    if self.stand!=alt {
+                        self.stand.vorschlag=None;
+                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Fundamentbewehrung")&&self.gesichert!=alt){
+                            self.merke(alt,"Fundamentbewehrung")
+                        }else{self.wieder.clear()}
+                    }
+                }
                 Seite::Flaechen=>{
                     let alt=self.stand.clone();
                     self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);
@@ -1490,6 +1514,8 @@ mod tests {
             let mut app = App::neu(&c, Plan::beispiel(), false, None);
             for z in [
                 Seite::Arbeit,
+                Seite::Flaechen,
+                Seite::Fundamente,
                 Seite::Projekt,
                 Seite::Modell,
                 Seite::Verlauf,
@@ -1511,6 +1537,8 @@ mod tests {
         app.suchstart(&c);
         app.suche.wort = "fehlt-vollstaendig".into();
         assert!(app.treffer().is_empty());
+        app.suche.wort = "Sohlpressung".into();
+        assert_eq!(app.treffer()[0].1, Seite::Fundamente);
         app.suche.wort = " UZ-04 ".into();
         assert_eq!(app.treffer()[0].2, app.plan.index("UZ-04"));
         let key = |key| Event::Key {
@@ -1781,7 +1809,10 @@ impl App {
         let mut entfernen = false;
         let mut binden = false;
         ui.horizontal_wrapped(|ui| {
-            if self.plan.eigen() && self.stand.fach.feld.is_none() && self.stand.flaechen.is_empty()
+            if self.plan.eigen()
+                && self.stand.fach.feld.is_none()
+                && self.stand.flaechen.is_empty()
+                && self.stand.fundament.is_none()
             {
                 if ui.button("Projekt öffnen …").clicked() {
                     self.anfordern(Aktion::Oeffnen(Datei::Entwurf), c)
