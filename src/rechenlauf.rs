@@ -9,6 +9,8 @@ type R<T> = Result<T, String>;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Lauf {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lager: BTreeMap<String, [Option<(usize, [f64; 6])>; 2]>,
     #[serde(
         default,
         rename = "designBasis",
@@ -191,6 +193,7 @@ impl Lauf {
             }
         }
         let mut l = Self {
+            lager: BTreeMap::new(),
             design: r
                 .get("designBasis")
                 .map(|v| serde_json::from_value(v.clone()))
@@ -230,6 +233,56 @@ impl Lauf {
             }
         }
         l.netz(r, &idx)?;
+        if let (Some(nodes), Some(_)) = (r["supportNodes"].as_array(), &l.schnitte) {
+            let len = l.bereiche.values().map(|v| v[1]).fold(0., f64::max);
+            let mut paar = [None, None];
+            for (i, [a, b]) in &l.bereiche {
+                for (j, rand) in [a.abs() < 1e-5, (*b - len).abs() < 1e-5]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if !rand {
+                        continue;
+                    }
+                    let node = &bars[*i][j];
+                    let mut treff = nodes.iter().enumerate().filter(|(_, n)| *n == node);
+                    if let Some((pos, _)) = treff.next() {
+                        if treff.next().is_none()
+                            && bars
+                                .iter()
+                                .filter(|bar| &bar[0] == node || &bar[1] == node)
+                                .count()
+                                == 1
+                        {
+                            paar[j] = Some((
+                                pos,
+                                node.as_u64().ok_or("Ungültiger Lagerknoten")? as usize,
+                            ));
+                        }
+                    }
+                }
+            }
+            for (name, result) in cases.iter().zip(results) {
+                if let Some(werte) = result["lager"]
+                    .as_array()
+                    .filter(|a| a.len() == nodes.len())
+                {
+                    let lokal = paar.map(|p| -> Option<_> {
+                        let (pos, knoten) = p?;
+                        let v: [f64; 6] = serde_json::from_value(werte[pos].clone()).ok()?;
+                        let basis = l.basis();
+                        let kraft = std::array::from_fn(|j| {
+                            (0..3)
+                                .map(|k| basis[j % 3][k] * v[3 * (j / 3) + k])
+                                .sum::<f64>()
+                        });
+                        Some((knoten, kraft))
+                    });
+                    l.lager
+                        .insert(name.as_str().ok_or("Lastfall fehlt")?.into(), lokal);
+                }
+            }
+        }
         l.validieren()?;
         Ok(l)
     }

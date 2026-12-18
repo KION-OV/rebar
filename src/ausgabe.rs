@@ -49,12 +49,14 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
         .chain([q.plan.section_mm[1]])
         .max()
         .unwrap();
-    let m = 880. / len as f64;
+    let [ua, ub] = f.ueberstand();
+    let gesamt = len + ua + ub;
+    let m = 880. / gesamt as f64;
     let scale = m.min(195. / max_h as f64);
-    let at = |x: i32| 60. + x as f64 * m;
-    let mut stations = vec![0];
+    let at = |x: i32| 60. + (x + ua) as f64 * m;
+    let mut stations = vec![-ua];
     stations.extend(q.plan.sections_mm.iter().map(|n| n[0]));
-    stations.push(len);
+    stations.push(len + ub);
     let contour = stations
         .iter()
         .rev()
@@ -70,7 +72,7 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
             .map(|p| {
                 format!(
                     "{:.3},{:.3}",
-                    60. + 880. * p[0] / len as f64,
+                    60. + m * (p[0] + ua as f64),
                     65. + p[2] * scale
                 )
             })
@@ -175,7 +177,12 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
         }
         cuts += "</svg></div>";
     }
-    write!(svg,"<path d='M60 270 V300 M60 285 H940 M940 270 V300' stroke='#123' fill='none'/><text x='500' y='310' text-anchor='middle'>Achslänge {len} mm</text></svg><div class='cuts'>{cuts}</div>").unwrap();
+    let mass = if gesamt == len {
+        format!("Achslänge {len} mm")
+    } else {
+        format!("Beton {gesamt} mm · Achslänge {len} mm")
+    };
+    write!(svg,"<path d='M60 270 V300 M60 285 H940 M940 270 V300' stroke='#123' fill='none'/><text x='500' y='310' text-anchor='middle'>{mass}</text></svg><div class='cuts'>{cuts}</div>").unwrap();
     svg
 }
 pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, String> {

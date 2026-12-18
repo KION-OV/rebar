@@ -1,3 +1,4 @@
+mod ebene;
 use super::*;
 use crate::laengs::Bilanz;
 use std::f64::consts::PI;
@@ -175,9 +176,6 @@ pub(super) fn station(
     s: &Satz,
     w: &mut Werte,
 ) -> R<()> {
-    if s.k[1].abs() > 1e-8 || s.k[5].abs() > 1e-8 {
-        return Err("Vy oder Mz · zweiachsige Beanspruchung separat nachweisen".into());
-    }
     if f.oeffnungen()
         .iter()
         .any(|(_, [a, b, ..])| s.x >= *a && s.x <= *b)
@@ -239,27 +237,17 @@ pub(super) fn station(
     {
         return Err("Material außerhalb des Rechenbereichs · Normalbeton C12/15 bis C50/60, Stahl und Teilsicherheiten prüfen".into());
     }
+    let sym = q.stahl.iter().all(|a| {
+        q.stahl
+            .iter()
+            .any(|b| (a.x + b.x - q.b).abs() < 1e-6 && a.y == b.y && a.d == b.d)
+    });
+    if !sym || s.k[1].abs() > 1e-8 || s.k[5].abs() > 1e-8 {
+        return ebene::rechnen(&mut q, s, e, bl, f, v, z, w, brutto);
+    }
     let (az, ad, d) = q.lagen();
     if az <= 0. || !d.is_finite() {
         return Err("Kein wirksamer Stahl auf der Biegezugseite".into());
-    }
-    let mut links = q.stahl.clone();
-    links.sort_by(|a, b| a.x.total_cmp(&b.x));
-    if links
-        .iter()
-        .zip(links.iter().rev())
-        .any(|(a, b)| (a.x + b.x - q.b).abs() > 1e-6 || a.y != b.y || a.d != b.d)
-    {
-        let sym = q.stahl.iter().all(|a| {
-            q.stahl
-                .iter()
-                .any(|b| (a.x + b.x - q.b).abs() < 1e-6 && a.y == b.y && a.d == b.d)
-        });
-        if !sym {
-            return Err(
-                "Seitlich unsymmetrische Stablage · zweiachsiges Gleichgewicht erforderlich".into(),
-            );
-        }
     }
     let n = s.k[0] * 1000.;
     let m = s.k[4].abs() * 1e6;

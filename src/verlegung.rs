@@ -614,7 +614,9 @@ impl Ansicht {
                 (y * cos - s * sin) * 0.94 - depth * 0.342,
             )
         };
-        let mut stations = vec![0, q.laenge()];
+        let [ua, ub] = f.ueberstand();
+        let mut stations = vec![-ua, 0, q.laenge(), q.laenge() + ub];
+        stations.dedup();
         stations.extend(q.plan.sections_mm.iter().map(|r| r[0]));
         let mut ext = Rect::NOTHING;
         for &a in &stations {

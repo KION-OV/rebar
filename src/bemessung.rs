@@ -9,6 +9,7 @@ use crate::{
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod lager;
 mod schnitt;
 type R<T> = Result<T, String>;
 const ART: [&str; 9] = [
@@ -98,6 +99,7 @@ pub struct Eingabe {
     alt: String,
     verformung: Vec<Biegung>,
     anschluss: String,
+    lager: [lager::Ende; 2],
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -170,6 +172,15 @@ const GRUPPEN: &[(&str, &[(&str, &str)])] = &[
             ("rho", "ρw,min dimensionslos"),
             ("sl", "Längsabstand max mm"),
             ("st", "Querabstand max mm"),
+        ],
+    ),
+    (
+        "6.1 / 6.2 · Zweiachsige oder unsymmetrische Lage",
+        &[
+            ("zy", "Hebelarm für Vy mm"),
+            ("aminy", "As,min für Mz mm²"),
+            ("sly", "Teilung für Vy max mm"),
+            ("sty", "Querabstand für Vy max mm"),
         ],
     ),
     (
@@ -249,6 +260,12 @@ impl Eingabe {
             f.lauf.as_ref().map(|l| &l.dateihash),
         ))
         .unwrap()
+    }
+    pub(crate) fn auflagerlinie(&self, i: usize) -> Option<f64> {
+        let a = &self.lager[i];
+        a.aktiv
+            .then(|| a.daten.get("laenge").and_then(|v| zahl(v).ok()))
+            .flatten()
     }
     pub fn ui(&mut self, ui: &mut egui::Ui, bl: &Blatt, f: &Feld) {
         ui.checkbox(
@@ -376,6 +393,7 @@ impl Eingabe {
                 self.verformung.push(Biegung::default())
             }
         });
+        lager::ui(ui, &mut self.lager);
         if self.bezug != Self::kontext(bl, f) {
             ui.label("Projektbezug prüfen. Alte Einstufungen und Kombinationen vor der Zuordnung kontrollieren.");
             if ui.button("Eingaben diesem Stand zuordnen").clicked() {
@@ -551,13 +569,21 @@ impl Eingabe {
         // vollständige Fachstände dürfen denselben Bericht verwenden.
         thread_local! {static CACHE:std::cell::RefCell<Option<(Vec<u8>,Bericht)>>=const{std::cell::RefCell::new(None)};}
         let Ok(key) = serde_json::to_vec(&(bl, f, v, self)) else {
-            b.fehlt("EC2 · nicht speicherbare Eingabe");
+            b.fehler("EC2 · nicht speicherbare Eingabe".into());
             return;
         };
         CACHE.with_borrow_mut(|cache| {
             if cache.as_ref().is_none_or(|(old, _)| old != &key) {
                 let mut teil = Bericht::default();
                 self.rechnen(bl, f, v, z, &mut teil);
+                for (i,p) in self.lager.iter().enumerate(){
+ if self.aktiv&&p.aktiv{
+ let id=["A","B"][i];
+ if !teil.vergleich.iter().any(|t|t.starts_with(&format!("EC2 · {id} · 8.4 Endanker"))){
+ teil.fehler(format!("Endlager {id} · Verankerung und Lastpfad nicht vollständig nachgewiesen. Eingaben und Rechenstand prüfen."));
+ }
+ }
+ }
                 *cache = Some((key, teil));
             }
             if let Some((_, teil)) = cache {
@@ -589,6 +615,12 @@ impl Eingabe {
                 b.fehler("EC2 · STRUCT-Land, Region oder Generation weicht vom Planblatt ab. Zuordnung korrigieren.".into());
                 return;
             }
+        }
+        if self.lager.iter().any(|a| a.aktiv)
+            && (self.bezug != Self::kontext(bl, f) || self.generation != "1")
+        {
+            b.fehler("Endlager · EC2-Grundlage oder aktuelle Zuordnung fehlt.".into());
+            return;
         }
         if self.bezug != Self::kontext(bl, f)
             || self.generation != "1"
@@ -639,7 +671,7 @@ impl Eingabe {
             }
         }
         for &(g, keys) in GRUPPEN {
-            if g.starts_with("6.3") {
+            if g.starts_with("6.3") || g.contains("Zweiachsige") {
                 continue;
             }
             for &(key, label) in keys {
@@ -733,9 +765,14 @@ impl Eingabe {
                 b.notiz(format!("EC2 · Normalbeton · fcd = αcc × fck / γc = {} MPa · fyd = fyk / γs = {} MPa · Parabel-Rechteck 2 / 3,5 ‰ · Stahl horizontal · Zustand II ohne Betonzug",dez(acc*fc/gc),dez(fy/gs)));
             }
         }
+        let saetze = lager::kritisch(self, f, v, z, &l, saetze, b, &mut w, bl);
         for s in &saetze {
             if let Err(e) = schnitt::station(self, bl, f, v, z, &l, s, &mut w) {
-                w.offen.insert(format!("EC2 · {} · {e}", s.text()));
+                if e.contains("Gleichgewicht") || e.contains("aufgebraucht") {
+                    w.fehler.insert(format!("EC2 · {} · {e}", s.text()));
+                } else {
+                    w.offen.insert(format!("EC2 · {} · {e}", s.text()));
+                }
             }
         }
         w.ende(b)

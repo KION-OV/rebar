@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Detail {
+    pub ueberstand: [String; 2],
     pub quelle: String,
     pub person: String,
     pub stahl: String,
@@ -108,11 +109,23 @@ fn mm(s: &str) -> Option<i32> {
 }
 impl Stab {
     fn lage(&self) -> Option<(i32, i32)> {
-        let (a, b) = (mm(&self.von)?, mm(&self.bis)?);
+        let station = |s: &str| {
+            s.trim()
+                .parse::<i32>()
+                .ok()
+                .filter(|n| (-10000..=110000).contains(n))
+        };
+        let (a, b) = (station(&self.von)?, station(&self.bis)?);
         (a < b).then_some((a, b))
     }
 }
 impl Feld {
+    pub fn ueberstand(&self) -> [i32; 2] {
+        self.laengs
+            .as_ref()
+            .and_then(Detail::rand)
+            .unwrap_or_default()
+    }
     pub fn grenzen(&self, id: &str) -> (i32, i32) {
         match &self.laengs {
             None => (0, self.quelle.laenge()),
@@ -236,6 +249,15 @@ impl Detail {
             ..Default::default()
         }
     }
+    pub fn rand(&self) -> Option<[i32; 2]> {
+        if self.ueberstand.iter().all(|x| x.trim().is_empty()) {
+            return Some([0, 0]);
+        }
+        Some([
+            mm(&self.ueberstand[0]).filter(|x| *x <= 10000)?,
+            mm(&self.ueberstand[1]).filter(|x| *x <= 10000)?,
+        ])
+    }
     pub(crate) fn hash(&self, q: &Quelle) -> String {
         let bytes = serde_json::to_vec(&(
             q,
@@ -249,11 +271,24 @@ impl Detail {
             &self.felder,
         ))
         .unwrap();
-        format!("{:x}", Sha256::digest(bytes))
+        let mut hash = Sha256::new();
+        hash.update(bytes);
+        if self.ueberstand.iter().any(|x| !x.is_empty()) {
+            hash.update(serde_json::to_vec(&self.ueberstand).unwrap())
+        }
+        format!("{:x}", hash.finalize())
     }
     pub fn bilanz(&self, q: &Quelle) -> Bilanz {
         let mut out = Bilanz::default();
         let fehler = &mut out.fehler;
+        let Some([ua, ub]) = self.rand() else {
+            fehler.insert("Beide Betonüberstände in mm von 0 bis 10000 angeben.".into());
+            return out;
+        };
+        if ua + ub > 0 && !q.plan.sections_mm.is_empty() {
+            fehler.insert("Betonüberstand nur für konstanten Querschnitt".into());
+            return out;
+        }
         if self.quelle.trim().is_empty()
             || self.person.trim().is_empty()
             || self.stahl.trim().is_empty()
@@ -370,7 +405,7 @@ impl Detail {
                 ));
                 continue;
             };
-            if von < anf || bis > len - end {
+            if von < anf - ua || bis > len + ub - end {
                 fehler.insert(format!("{id} · Stirndeckung oder Trägergrenze verletzt."));
             }
             for station in [von, bis].into_iter().chain(
@@ -575,6 +610,9 @@ pub fn ui(f: &mut Feld, ui: &mut Ui) {
     let l = f.laengs.as_mut().unwrap();
     zeile(ui, "Bemessung / Stand", &mut l.quelle);
     zeile(ui, "Bestätigt durch", &mut l.person);
+    ui.label("Lokaler Betonüberstand über die Rechenachse hinaus. Beide leer bei bündigem Ende. Negative Stabstationen vor A sind innerhalb des Überstands möglich.");
+    zeile(ui, "Überstand vor A [mm]", &mut l.ueberstand[0]);
+    zeile(ui, "Überstand nach B [mm]", &mut l.ueberstand[1]);
     zeile(ui, "Stahlsorte Längsstäbe", &mut l.stahl);
     ui.horizontal_wrapped(|ui| {
         ui.label("Bügelschluss");

@@ -202,8 +202,9 @@ impl Detail {
                             for [x, y, z] in &e.punkte {
                                 let [b, t] =
                                     q.schnitt((*x as i32).clamp(0, q.laenge())).map(f64::from);
-                                if *x < an + h
-                                    || *x > q.laenge() as f64 - en - h
+                                let [ua, ub] = self.rand().unwrap_or_default().map(f64::from);
+                                if *x < an + h - ua
+                                    || *x > q.laenge() as f64 + ub - en - h
                                     || *y < l + h
                                     || *y > b - r - h
                                     || *z < o + h

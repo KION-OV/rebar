@@ -28,7 +28,14 @@ pub fn blaetter(
     let v = &f.entwurf;
     let t = &q.plan;
     let m = n as f64;
-    let len = q.laenge();
+    let [ua, ub] = f.ueberstand();
+    let len = q.laenge() + ub;
+    let gesamt = len + ua;
+    let bezeichnung = if ua + ub == 0 {
+        "Gesamtlänge"
+    } else {
+        "Beton"
+    };
     let height = t
         .sections_mm
         .iter()
@@ -53,7 +60,7 @@ pub fn blaetter(
     let achsen = vermassung::achsen(f, z, payload);
     let span = 338 * n;
     let mut pages = vec![];
-    let mut stations = vec![0, len];
+    let mut stations = vec![0, q.laenge(), len];
     stations.extend(t.sections_mm.iter().map(|r| r[0]));
     for i in 0..=v.zones.len() {
         let (_, _, b) = f.bereich(v, i);
@@ -61,11 +68,11 @@ pub fn blaetter(
     }
     stations.sort();
     stations.dedup();
-    for start in (0..len).step_by(span as usize) {
+    for start in (-ua..len).step_by(span as usize) {
         let end = (start + span).min(len);
         let at = |x: i32| 26. + (x - start) as f64 / m;
         let right = at(end);
-        let mut page=format!("<text x='10' y='27' font-size='5'>Längsansicht · abgewickelt · Station {start}–{end} mm · Gesamtlänge {len} mm</text>");
+        let mut page=format!("<text x='10' y='27' font-size='5'>Längsansicht · abgewickelt · Station {start}–{end} mm · {bezeichnung} {gesamt} mm</text>");
         let mut xs = vec![start, end];
         xs.extend(stations.iter().copied().filter(|x| *x > start && *x < end));
         xs.sort();
@@ -80,6 +87,20 @@ pub fn blaetter(
             "<path d='M26 55 H{right} L{path} Z' fill='#eef3f6' stroke='#123' stroke-width='.3'/>"
         )
         .unwrap();
+        if let Some(ec) = s.blatt.profil(f).ec2.get(&s.blatt.land).filter(|e| e.aktiv) {
+            for (i, x) in [0, q.laenge()].into_iter().enumerate() {
+                if let Some(l) = ec.auflagerlinie(i) {
+                    let x1 = (x as f64 - l / 2.).max(start as f64);
+                    let x2 = (x as f64 + l / 2.).min(end as f64);
+                    if x1 < x2 {
+                        let left = 26. + (x1 - start as f64) / m;
+                        let right = 26. + (x2 - start as f64) / m;
+                        let y = 55. + q.schnitt(x)[1] as f64 / m;
+                        write!(page,"<path d='M{left} {y} H{right}' stroke='#9d3315' stroke-width='1'/><text x='{left}' y='{}'>Lager {} · {} mm</text>",y+5.,["A","B"][i],crate::schnittkraft::dez(l)).unwrap();
+                    }
+                }
+            }
+        }
         for (id, [a, b, _, _, o, u, _]) in f.oeffnungen() {
             let x = a.max(start as f64);
             let y = b.min(end as f64);

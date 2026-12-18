@@ -882,6 +882,13 @@ impl Feld {
         } else {
             b.offen.extend(fehlt)
         }
+        let [ua, ub] = self.ueberstand().map(f64::from);
+        if ua + ub > 0. {
+            b.werte.push(format!(
+                "Lokaler Betonüberstand vor A {} mm und nach B {} mm · nicht aus PLAN",
+                ua, ub
+            ));
+        }
         let mut kritisch = [const { (f64::INFINITY, String::new(), 0.) }; 6];
         let mut nah: BTreeMap<String, Treffer> = BTreeMap::new();
         for s in &staebe {
@@ -893,8 +900,8 @@ impl Feld {
                     w - y - s.r,
                     z - s.r,
                     h - z - s.r,
-                    x - axial,
-                    len - x - axial,
+                    x + ua - axial,
+                    len + ub - x - axial,
                 ]
                 .into_iter()
                 .enumerate()
