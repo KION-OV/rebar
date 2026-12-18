@@ -174,6 +174,42 @@ fn plan_struct_rebar() {
         assert!(f.rechnen().is_err());
         f.bestaetigt = f.stand();
         let verbessert = f.rechnen().unwrap();
+        let mut mit = f.clone();
+        mit.randstahl = Some(randstahl::pruefeingabe(&mit, &verbessert.plan));
+        let rand =
+            randstahl::rechnen(mit.randstahl.as_ref().unwrap(), &mit, &verbessert.plan).unwrap();
+        assert!(rand.fehler.is_empty() && !rand.staebe.is_empty());
+        let geo = geometrie::deckung(&mit, &verbessert.plan, Some(&rand)).unwrap();
+        mit.deckung = Some(geo.beispiel(&mit.land, &mit.region, &mit.id));
+        assert!(mit.rechnen().is_err());
+        mit.bestaetigt = mit.stand();
+        let geprueft = mit.rechnen().unwrap();
+        let d = geprueft.deckung.as_ref().unwrap();
+        assert_eq!(d.seiten.len(), 4);
+        assert!(gleich(d.seiten["Unterseite"].ist_mm, 35.));
+        assert!(d.seiten["Öffnung 1"].ist_mm >= 35. - 1e-6);
+        assert!(d.seiten["Außenrand"].ist_mm >= 35. - 1e-6);
+        let pfad = dir.join("Deckung");
+        std::fs::create_dir_all(&pfad).unwrap();
+        assert!(gleich(geprueft.kg(), verbessert.plan.kg + rand.kg));
+        println!("{land} · Zusatzstäbe {} · Zusatzmasse {:.3} kg · gesamt {:.3} kg · Überschreitungen {} · offen {}",rand.staebe.len(),rand.kg,geprueft.kg(),geprueft.fehlerzahl(),geprueft.offen.len());
+        for ext in ["html", "csv", "json", "dxf"] {
+            let dst = pfad.join(format!("Flaechenplan.{ext}"));
+            if !dst.exists() {
+                ausgabe::speichern(&dst, &p, &[(&mit, &geprueft)]).unwrap();
+            }
+        }
+        let mit_deckung = crate::entwurf::Stand {
+            flaechen: vec![mit],
+            ..Default::default()
+        };
+        if !pfad.join("Bewehrung.json").exists() {
+            crate::entwurf::speichern(&pfad.join("Bewehrung.json"), &p, &mit_deckung).unwrap();
+        }
+        assert_eq!(
+            crate::entwurf::lesen(&pfad.join("Bewehrung.json"), &p).unwrap(),
+            mit_deckung
+        );
         assert!(verbessert.nachweis.fehler.is_empty());
         assert_eq!(verbessert.plan.abstand_mm, beste.tatsaechlich);
         assert!(gleich(verbessert.plan.kg, beste.kg) && beste.kg > e.plan.kg);

@@ -701,3 +701,67 @@ mod tests {
         assert!((zz.n - n).abs() < 0.001 && zz.unten < 0.);
     }
 }
+
+/// Zustand II. Ergebnis in der Reihenfolge der übergebenen Positionen.
+/// Beton oben/unten druckpositiv, Betonstahl zugpositiv.
+pub(crate) fn wechselspannung(
+    e: &Eingabe,
+    b: f64,
+    h: f64,
+    staebe: &[&crate::laengs::Position],
+    s: &Satz,
+) -> R<([f64; 2], Vec<f64>)> {
+    let stahl: Vec<_> = staebe
+        .iter()
+        .map(|p| Eisen {
+            x: p.x as f64,
+            y: p.y as f64,
+            d: p.d as f64,
+            a: PI * (p.d as f64).powi(2) / 4.,
+        })
+        .collect();
+    if stahl.is_empty()
+        || stahl.iter().any(|a| {
+            !stahl
+                .iter()
+                .any(|t| t.x + a.x == b && t.y == a.y && t.d == a.d)
+        })
+    {
+        return Err(
+            "Für den einachsigen Wechsel sind symmetrische Stäbe zur Stegmitte erforderlich."
+                .into(),
+        );
+    }
+    let mut q = Schnitt {
+        b,
+        h,
+        stahl,
+        fcd: 0.,
+        fyd: 0.,
+        ec: e.n("ec")?,
+        es: e.n("es")?,
+        eps: 0.,
+    };
+    let n = 1000. * s.k[0];
+    let m = -1e6 * s.k[4];
+    // Die Lage des Krümmungsnullpunkts hängt bei unsymmetrischen
+    // Ober- und Unterlagen auch von N ab. Beide Orientierungen zulassen.
+    let z = match q.dienst(n, m) {
+        Ok(x) => x,
+        Err(_) => {
+            for a in &mut q.stahl {
+                a.y = h - a.y;
+            }
+            let mut u = q.dienst(n, -m)?;
+            std::mem::swap(&mut u.oben, &mut u.unten);
+            u
+        }
+    };
+    Ok((
+        [z.oben, z.unten].map(|x| (-x * q.ec).max(0.)),
+        staebe
+            .iter()
+            .map(|p| q.es * (z.oben + (z.unten - z.oben) * p.y as f64 / h))
+            .collect(),
+    ))
+}

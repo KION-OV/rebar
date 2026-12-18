@@ -32,7 +32,7 @@ pub(super) fn speichern(path: &Path, p: &Plan, daten: &[(&Feld, &Ergebnis)]) -> 
             "schema":"kionov.surface-reinforcement/1","designApproved":false,"source":p.bezug,
             "units":{"start_m":"XYZ m","ende_m":"XYZ m","a":"local mm","b":"local mm","d":"mm","mm":"mm","kg":"kg","je_element":"mm²/m"},
             "layers":["-Z x","-Z y","+Z x","+Z y"],
-            "members":daten.iter().map(|(f,e)|serde_json::json!({"input":f,"result":e})).collect::<Vec<_>>(),
+            "members":daten.iter().map(|(f,e)|serde_json::json!({"input":f,"result":e,"totals":{"massKg":e.kg(),"bars":e.anzahl(),"positions":e.positionen()}})).collect::<Vec<_>>(),
         })).map_err(|e|e.to_string())?,
         _=>return Err("Neuen Dateinamen mit .html, .csv, .dxf oder .json wählen.".into())
     };
@@ -68,7 +68,7 @@ fn praxis(s: &str) -> String {
     format!("\"{v}{s}\"")
 }
 fn csv(daten: &[(&Feld, &Ergebnis)]) -> String {
-    let mut out=String::from("\u{feff}Status;Bauteil;Land;Region;Prüfwert;Stahl;Lage;Position;Stab;Durchmesser_mm;Länge_mm;Anfang_X_m;Anfang_Y_m;Anfang_Z_m;Ende_X_m;Ende_Y_m;Ende_Z_m;Masse_kg;Offen;Überschreitungen\r\n");
+    let mut out=String::from("\u{feff}Status;Bauteil;Land;Region;Prüfwert;Stahl;Lage;Position;Stab;Durchmesser_mm;Länge_mm;Anfang_X_m;Anfang_Y_m;Anfang_Z_m;Ende_X_m;Ende_Y_m;Ende_Z_m;Masse_kg;Offen;Überschreitungen;Form;Biegerolle_mm;Schenkel_mm;Achshöhe_mm;Verankerung_mm;Bezug;Stabachse_XYZ_m\r\n");
     for (f, e) in daten {
         for (i, s) in e.plan.staebe.iter().enumerate() {
             let kg = s.mm as f64 * s.d * s.d * std::f64::consts::PI / 4. * 1e-9 * f.dichte;
@@ -81,7 +81,7 @@ fn csv(daten: &[(&Feld, &Ergebnis)]) -> String {
                 .join(";");
             let _ = write!(
                 out,
-                "Entwurf;{};{};{};{};{};{};{};{};{};{};{};{};{};{}\r\n",
+                "Entwurf;{};{};{};{};{};{};{};{};{};{};{};{};{};{};Gerade;;;;;;\r\n",
                 praxis(&f.id),
                 f.land,
                 praxis(&f.region),
@@ -97,6 +97,56 @@ fn csv(daten: &[(&Feld, &Ergebnis)]) -> String {
                 e.offen.len(),
                 e.fehlerzahl()
             );
+        }
+        if let Some(q) = &e.randstahl {
+            let n = |x: f64| format!("{x:.6}").replace('.', ",");
+            let opt = |x: Option<f64>| x.map(n).unwrap_or_default();
+            for (i, s) in q.staebe.iter().enumerate() {
+                let achse = s
+                    .punkte_m
+                    .iter()
+                    .map(|p| {
+                        p.iter()
+                            .map(|x| format!("{x:.8}").replace('.', ","))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let mut werte = vec![
+                    "Entwurf".into(),
+                    praxis(&f.id),
+                    f.land.clone(),
+                    praxis(&f.region),
+                    e.stand.clone(),
+                    praxis(&f.stahl),
+                    "Zusatzbewehrung".into(),
+                    s.pos.to_string(),
+                    (e.plan.staebe.len() + i + 1).to_string(),
+                    n(s.d),
+                    n(s.mm),
+                ];
+                for p in [s.punkte_m.first(), s.punkte_m.last()]
+                    .into_iter()
+                    .flatten()
+                {
+                    werte.extend(p.iter().map(|x| format!("{x:.7}").replace('.', ",")));
+                }
+                werte.extend([
+                    n(s.kg),
+                    e.offen.len().to_string(),
+                    e.fehlerzahl().to_string(),
+                    praxis(&s.form),
+                    opt(s.rolle_mm),
+                    opt(s.schenkel_mm),
+                    opt(s.achshoehe_mm),
+                    n(s.lbd_mm),
+                    praxis(&s.bezug),
+                    praxis(&achse),
+                ]);
+                out.push_str(&werte.join(";"));
+                out.push_str("\r\n");
+            }
         }
     }
     out
@@ -132,6 +182,14 @@ fn dxf(daten: &[(&Feld, &Ergebnis)]) -> String {
                 st.pos
             );
             linie(&mut o, &layer, st.start_m, st.ende_m);
+        }
+        if let Some(q) = &e.randstahl {
+            for st in &q.staebe {
+                let layer = format!("{prefix}_ZUSATZ_P{}", st.pos);
+                for p in st.punkte_m.windows(2) {
+                    linie(&mut o, &layer, p[0], p[1]);
+                }
+            }
         }
     }
     o.push_str("0\nENDSEC\n0\nEOF\n");
@@ -231,7 +289,7 @@ th:first-child,td:first-child{text-align:left}th{background:#e8f2f4}thead{displa
             "Überschreitungen"
         };
         let _=write!(out,"<div class='facts'><b>{:.3} m² netto</b><span>Dicke {:.1} mm</span><span>{} Stäbe · {} Positionen</span><b>{:.2} kg</b><span class='warning'>{} {anzahl} · {} offen</span></div><div class='figures'>",
-            e.plan.netto_m2,f.dicke_mm,e.plan.staebe.len(),e.plan.positionen.len(),e.plan.kg,e.fehlerzahl(),e.offen.len());
+            e.plan.netto_m2,f.dicke_mm,e.anzahl(),e.positionen(),e.kg(),e.fehlerzahl(),e.offen.len());
         for (i, name) in f.lagnamen().iter().enumerate() {
             let v = e.plan.abstand_mm[i]
                 .map(|s| format!("{s:.2} mm"))
@@ -279,6 +337,12 @@ th:first-child,td:first-child{text-align:left}th{background:#e8f2f4}thead{displa
             }
         }
         out.push_str(&ec2::bericht(&e.nachweis));
+        if let Some(q) = &e.randstahl {
+            out.push_str(&randstahl::bericht(q));
+        }
+        if let Some(q) = &e.deckung {
+            out.push_str(&crate::deckung::bericht(q));
+        }
         if let Some(q) = &e.durchstanzen {
             out.push_str(&crate::durchstanzen::bericht(q));
         }

@@ -10,6 +10,7 @@ use std::path::Path;
 mod ausgabe;
 mod geometrie;
 mod import;
+mod randstahl;
 mod sicht;
 #[cfg(test)]
 mod tests;
@@ -99,6 +100,10 @@ pub struct Feld {
     eingabe: Eingabe,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     durchstanzen: Option<crate::durchstanzen::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deckung: Option<crate::deckung::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    randstahl: Option<randstahl::Eingabe>,
     stahl: String,
     dichte: f64,
     betrachter: String,
@@ -128,6 +133,8 @@ impl Default for Feld {
             quelle: String::new(),
             eingabe: Eingabe::default(),
             durchstanzen: None,
+            deckung: None,
+            randstahl: None,
             stahl: String::new(),
             dichte: 0.,
             betrachter: String::new(),
@@ -187,6 +194,12 @@ impl Feld {
         }
         if let Some(v) = &self.rastergrenze {
             stand = hash(&(&stand, v));
+        }
+        if let Some(v) = &self.deckung {
+            stand = hash(&("Betondeckung", &stand, v));
+        }
+        if let Some(v) = &self.randstahl {
+            stand = hash(&("Randstahl", &stand, v));
         }
         stand
     }
@@ -373,6 +386,30 @@ impl Feld {
         if !self.eingabe.wand {
             offen.push("Auflagerstreifen und Durchbiegung gesondert untersuchen.".into())
         }
+        let randstahl = self
+            .randstahl
+            .as_ref()
+            .map(|q| randstahl::rechnen(q, self, &plan))
+            .transpose()?;
+        if let Some(e) = &randstahl {
+            offen.extend(e.offen.iter().cloned())
+        }
+        let deckung = if let Some(v) = &self.deckung {
+            let g = geometrie::deckung(self, &plan, randstahl.as_ref())?;
+            let e = g.pruefen(
+                v,
+                &self.land,
+                &self.region,
+                &self.id,
+                self.eingabe.material()[0],
+                Some(self.eingabe.groesstkorn()),
+            )?;
+            offen.extend(e.offen.iter().cloned());
+            Some(e)
+        } else {
+            offen.push("Exposition, Dauerhaftigkeit und Betondeckung der Verlegung prüfen.".into());
+            None
+        };
         let durchstanzen = if let Some(v) = &self.durchstanzen {
             let k = self.durchstanzdaten(&plan)?;
             if self.eingabe.material() != [v.fck, v.fyk, v.gamma_c, v.gamma_s, v.alpha_cc] {
@@ -403,6 +440,8 @@ impl Feld {
             plan,
             nachweis,
             durchstanzen,
+            deckung,
+            randstahl,
             offen,
         })
     }
@@ -445,15 +484,40 @@ struct Ergebnis {
     nachweis: ec2::Ergebnis,
     #[serde(skip_serializing_if = "Option::is_none")]
     durchstanzen: Option<crate::durchstanzen::Ergebnis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deckung: Option<crate::deckung::Ergebnis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    randstahl: Option<randstahl::Ergebnis>,
     offen: Vec<String>,
 }
 impl Ergebnis {
+    fn kg(&self) -> f64 {
+        self.plan.kg + self.randstahl.as_ref().map_or(0., |r| r.kg)
+    }
+    fn anzahl(&self) -> usize {
+        self.plan.staebe.len() + self.randstahl.as_ref().map_or(0, |r| r.staebe.len())
+    }
+    fn positionen(&self) -> usize {
+        self.plan.positionen.len()
+            + self.randstahl.as_ref().map_or(0, |r| {
+                r.staebe
+                    .iter()
+                    .map(|s| s.pos)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+            })
+    }
     fn fehlerzahl(&self) -> usize {
-        self.nachweis.fehler.len() + self.durchstanzen.as_ref().map_or(0, |v| v.fehler.len())
+        self.nachweis.fehler.len()
+            + self.durchstanzen.as_ref().map_or(0, |v| v.fehler.len())
+            + self.deckung.as_ref().map_or(0, |v| v.fehler.len())
+            + self.randstahl.as_ref().map_or(0, |v| v.fehler.len())
     }
     fn hinweise(&self) -> impl Iterator<Item = &String> {
         self.offen.iter().filter(|v| {
             !self.nachweis.offen.contains(v)
+                && !self.randstahl.as_ref().is_some_and(|s| s.offen.contains(v))
+                && !self.deckung.as_ref().is_some_and(|s| s.offen.contains(v))
                 && !self
                     .durchstanzen
                     .as_ref()

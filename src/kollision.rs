@@ -392,8 +392,26 @@ fn staebe(f: &Feld, v: &Vorgabe, z: &Layout, offen: &mut Vec<String>) -> R<Vec<S
                     (winkel.abs() * (r / 0.16).sqrt()).ceil().max(1.) as usize
                 }
             };
-            for j in (if weg.is_empty() { 0 } else { 1 })..=n {
-                let [x, y] = teil.pos(j as f64 / n as f64);
+            let mut parameter: Vec<_> = ((if weg.is_empty() { 0 } else { 1 })..=n)
+                .map(|j| j as f64 / n as f64)
+                .collect();
+            if let Teil::Bogen { start, winkel, .. } = teil {
+                // Achsparallele Tangenten liefern die exakten Extrema für die Deckung.
+                let q = std::f64::consts::FRAC_PI_2;
+                let von = (start.min(start + winkel) / q).ceil() as i32;
+                let bis = (start.max(start + winkel) / q).floor() as i32;
+                if winkel.abs() > 1e-12 && winkel.abs() <= std::f64::consts::TAU + 1e-8 {
+                    parameter.extend(
+                        (von..=bis)
+                            .map(|i| (i as f64 * q - start) / winkel)
+                            .filter(|x| *x > 1e-10 && *x < 1. - 1e-10),
+                    );
+                    parameter.sort_by(f64::total_cmp);
+                    parameter.dedup_by(|a, b| (*a - *b).abs() < 1e-10);
+                }
+            }
+            for t in parameter {
+                let [x, y] = teil.pos(t);
                 weg.push([s as f64, x, y])
             }
         }
@@ -824,6 +842,87 @@ impl Feld {
             })
             .collect()
     }
+    pub(crate) fn deckungsseiten(
+        &self,
+        v: &Vorgabe,
+        z: &Layout,
+    ) -> R<crate::betondeckung::Geometrie> {
+        let t = &self.quelle.plan;
+        if !t.sections_mm.is_empty() {
+            return Err(
+                "Deckungsnachweis setzt einen konstanten Rechteckquerschnitt voraus.".into(),
+            );
+        }
+        let [a, e] = self.welt().map(|p| p.map(f64::from));
+        let len = norm(sub(e, a));
+        let [w, h] = t.section_mm.map(f64::from);
+        let [ua, ub] = self.ueberstand().map(f64::from);
+        let mut offen = Vec::new();
+        let stahl = staebe(self, v, z, &mut offen)?;
+        if let Some(s) = offen.first() {
+            return Err(format!("Deckung · {s}"));
+        }
+        if z.stellen.is_empty() || self.laengs.is_none() {
+            return Err(
+                "Längsstäbe und Bügel für den Deckungsnachweis vollständig anlegen.".into(),
+            );
+        }
+        // Die Reihenfolge ist reproduzierbar. Pro Stabart und Durchmesser
+        // gilt an jeder Seite der kleinste Abstand im gesamten Bauteil.
+        let mut gruppen = BTreeMap::<(bool, u32), ([f64; 6], [f64; 4])>::new();
+        for s in &stahl {
+            let laengs =
+                s.fehler == 0. || s.weg.windows(2).any(|p| (p[0][0] - p[1][0]).abs() > 1e-8);
+            let d = (2. * s.r).round() as u32;
+            if (2. * s.r - d as f64).abs() > 1e-7 {
+                return Err("Ungültiger Stabdurchmesser in der Deckungsprüfung.".into());
+            }
+            let (min, achsen) = gruppen
+                .entry((laengs, d))
+                .or_insert(([f64::INFINITY; 6], [f64::INFINITY; 4]));
+            let axial = if s.fehler == 0. { 0. } else { s.r };
+            for &[x, y, k] in &s.weg {
+                for (i, abstand) in [
+                    y - s.r,
+                    w - y - s.r,
+                    k - s.r,
+                    h - k - s.r,
+                    x + ua - axial,
+                    len + ub - x - axial,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    min[i] = min[i].min(abstand);
+                    if i < 4 && s.fehler == 0. {
+                        achsen[i] = achsen[i].min(abstand + s.r);
+                    }
+                }
+            }
+        }
+        if !gruppen.keys().any(|k| k.0) {
+            return Err("Für die Deckung fehlt die tatsächliche Längsbewehrung.".into());
+        }
+        let mut geo = crate::betondeckung::Geometrie::default();
+        for (i, name) in ["Links", "Rechts", "Oben", "Unten", "Anfang A", "Ende B"]
+            .iter()
+            .enumerate()
+        {
+            let row = gruppen
+                .iter()
+                .map(|(&(_, d), (abstand, achsen))| {
+                    (
+                        d as f64,
+                        abstand[i],
+                        achsen.get(i).copied().filter(|x| x.is_finite()),
+                    )
+                })
+                .collect::<Vec<_>>();
+            geo.zufuegen(name, &row)?;
+        }
+        Ok(geo)
+    }
+
     pub fn deckung(&self, v: &Vorgabe, z: &Layout) -> Deckung {
         let mut b = Deckung::default();
         let t = &self.quelle.plan;

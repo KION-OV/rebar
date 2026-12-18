@@ -9,11 +9,14 @@ use crate::{
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod dauerhaft;
 mod lager;
+pub(crate) use dauerhaft::deckungsbericht;
 mod langzeit;
 mod zwang;
 pub(crate) use langzeit::diagramm;
 mod schnitt;
+pub(crate) use schnitt::wechselspannung;
 type R<T> = Result<T, String>;
 const ART: [&str; 9] = [
     "ULS_STR", "ULS_EQU", "ULS_GEO", "ULS_FAT", "ULS_ACC", "ULS_SEIS", "SLS_CHAR", "SLS_FREQ",
@@ -107,6 +110,12 @@ pub struct Eingabe {
     haftung: Option<langzeit::Haftung>,
     #[serde(skip_serializing_if = "Option::is_none")]
     zwang: Option<zwang::Plan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ermuedung: Option<crate::ermuedung::Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deckung: Option<crate::deckung::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stossbereich: Option<crate::stossbereich::Eingabe>,
     anschluss: String,
     lager: [lager::Ende; 2],
 }
@@ -128,15 +137,15 @@ struct Biegung {
     beleg: String,
     werte: [String; 6],
 }
-struct Satz {
-    name: String,
-    art: String,
-    x: f64,
-    seite: String,
-    k: [f64; 6],
+pub(crate) struct Satz {
+    pub(crate) name: String,
+    pub(crate) art: String,
+    pub(crate) x: f64,
+    pub(crate) seite: String,
+    pub(crate) k: [f64; 6],
 }
 impl Satz {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         format!(
             "{} · {} · {} mm {} · {} [kN, kNm]",
             self.art,
@@ -222,7 +231,7 @@ const GRUPPEN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
 ];
-fn zahl(s: &str) -> R<f64> {
+pub(crate) fn zahl(s: &str) -> R<f64> {
     s.trim()
         .replace(',', ".")
         .parse::<f64>()
@@ -230,7 +239,7 @@ fn zahl(s: &str) -> R<f64> {
         .filter(|v| v.is_finite() && v.abs() < 1e10)
         .ok_or_else(|| format!("Zahl fehlt oder ungültig ›{s}‹"))
 }
-fn zeile(ui: &mut egui::Ui, t: &str, s: &mut String) {
+pub(crate) fn zeile(ui: &mut egui::Ui, t: &str, s: &mut String) {
     ui.horizontal_wrapped(|ui| {
         ui.label(t);
         ui.add(
@@ -241,7 +250,12 @@ fn zeile(ui: &mut egui::Ui, t: &str, s: &mut String) {
         );
     });
 }
-fn auswahl(ui: &mut egui::Ui, id: impl std::hash::Hash, s: &mut String, optionen: &[&str]) {
+pub(crate) fn auswahl(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash,
+    s: &mut String,
+    optionen: &[&str],
+) {
     egui::ComboBox::from_id_salt(id)
         .selected_text(if s.is_empty() {
             "Auswählen"
@@ -324,7 +338,7 @@ impl Eingabe {
                     ui.label(k.text());
                     if matches!(
                         k.kind.as_str(),
-                        "ULS_STR" | "SLS_CHAR" | "SLS_QP" | "SLS_FREQ"
+                        "ULS_STR" | "SLS_CHAR" | "SLS_QP" | "SLS_FREQ" | "ULS_FAT"
                     ) {
                         auswahl(
                             ui,
@@ -343,7 +357,14 @@ impl Eingabe {
                             ui,
                             ("alt", k),
                             self.wahl.entry(k.clone()).or_default(),
-                            &["Auslassen", "ULS_STR", "SLS_CHAR", "SLS_FREQ", "SLS_QP"],
+                            &[
+                                "Auslassen",
+                                "ULS_STR",
+                                "SLS_CHAR",
+                                "SLS_FREQ",
+                                "SLS_QP",
+                                "ULS_FAT",
+                            ],
                         );
                     });
                 }
@@ -358,7 +379,7 @@ impl Eingabe {
                     ui,
                     "art",
                     &mut m.art,
-                    &["ULS_STR", "SLS_CHAR", "SLS_FREQ", "SLS_QP"],
+                    &["ULS_STR", "SLS_CHAR", "SLS_FREQ", "SLS_QP", "ULS_FAT"],
                 );
                 zeile(ui, "Station mm", &mut m.stelle);
                 auswahl(ui, "seite", &mut m.seite, &["innen", "links", "rechts"]);
@@ -380,8 +401,18 @@ impl Eingabe {
         if ui.button("+ Manuelle Einwirkung").clicked() {
             self.manuell.push(Last::default())
         }
+        dauerhaft::eingabe(ui, self, bl, f);
+        ui.collapsing("8.7 · Übergreifungsstöße und Querbewehrung", |ui| {
+            crate::stossbereich::zeigen(ui, &mut self.stossbereich, bl, f)
+        });
         langzeit::dialog(self, ui, f, bl);
         zwang::dialog(self, ui, f, bl);
+        ui.collapsing("6.8 · Ermüdung und Lastkollektive", |ui| {
+            let daten = self.saetze(bl, f, &mut Bericht::default());
+            let mut plan = self.ermuedung.take();
+            crate::ermuedung::dialog(ui, &mut plan, daten.as_deref(), self, f, bl);
+            self.ermuedung = plan;
+        });
         ui.collapsing("7.4.3 · Externe Verformungswerte zum Vergleich", |ui| {
             let mut weg = None;
             for (i, m) in self.verformung.iter_mut().enumerate() {
@@ -463,7 +494,7 @@ impl Werte {
     }
 }
 impl Eingabe {
-    fn n(&self, key: &str) -> R<f64> {
+    pub(crate) fn n(&self, key: &str) -> R<f64> {
         let x = self
             .stoff
             .get(key)
@@ -571,7 +602,7 @@ impl Eingabe {
         if out.iter().any(|s| {
             !matches!(
                 s.art.as_str(),
-                "ULS_STR" | "SLS_CHAR" | "SLS_FREQ" | "SLS_QP"
+                "ULS_STR" | "SLS_CHAR" | "SLS_FREQ" | "SLS_QP" | "ULS_FAT"
             )
         }) {
             return Err("Unzulässige Kombination für den Querschnitt.".into());
@@ -590,6 +621,14 @@ impl Eingabe {
             if cache.as_ref().is_none_or(|(old, _)| old != &key) {
                 let mut teil = Bericht::default();
                 self.rechnen(bl, f, v, z, &mut teil);
+                if self.aktiv{
+                    if let Some(q)=&self.stossbereich{
+                        crate::stossbereich::pruefen(q,bl,f,v,z,&mut teil);
+                    }else if f.laengs.as_ref().is_some_and(|x|!x.stoesse.is_empty()){
+                        teil.fehlt("EC2 · Stoßanteil und Querbewehrung nach 8.7 gesondert untersuchen.");
+                    }
+                }
+                if self.aktiv { dauerhaft::pruefen(self,bl,f,v,z,&mut teil); }
                 for (i,p) in self.lager.iter().enumerate(){
  if self.aktiv&&p.aktiv{
  let id=["A","B"][i];
@@ -599,6 +638,7 @@ impl Eingabe {
  }
  }
                 if self.aktiv{
+ if self.ermuedung.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 6.8 · Stand ")){teil.fehler("EC2 · Ermüdungsprüfung unvollständig. Kollektive und Grundlagen prüfen.".into())}
  if self.zwang.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 7.3.2 · Stand ")){teil.fehler("EC2 · Erstrissnachweis unvollständig. Eingaben und Stand prüfen.".into())}
  if self.zeit.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 7.4.3 · Verlauf")){teil.fehler("EC2 · Langzeitrechnung unvollständig. Eingaben und Stand prüfen.".into())}
  if self.haftung.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 8.4.2 ·")){teil.fehler("EC2 · Verbundprüfung unvollständig.".into())}
@@ -717,13 +757,32 @@ impl Eingabe {
                 return;
             }
         }
-        let saetze = match self.saetze(bl, f, b) {
+        let mut saetze = match self.saetze(bl, f, b) {
             Ok(x) => x,
             Err(e) => {
                 b.fehler(e);
                 return;
             }
         };
+        let fat = saetze.iter().any(|s| s.art == "ULS_FAT");
+        if self.ermuedung.is_none() && fat {
+            b.fehlt("EC2 · ULS_FAT ausgewählt, Lastwechsel und Ermüdungsprüfung fehlen");
+        }
+        let zyklisch: Vec<_> = saetze
+            .iter()
+            .filter(|s| matches!(s.art.as_str(), "ULS_FAT" | "SLS_FREQ"))
+            .collect();
+        let ermuedung = if let Some(p) = &self.ermuedung {
+            let mut ohne = self.clone();
+            ohne.ermuedung = None;
+            Some(p.rechnen(&ohne, bl, f, v, z, &zyklisch, b))
+        } else {
+            None
+        };
+        if let Some(Err(m)) = ermuedung {
+            b.fehler(format!("EC2 · 6.8 · {m}"));
+        }
+        saetze.retain(|s| s.art != "ULS_FAT");
         for (i, key) in [(2, "Vz"), (3, "Mt"), (4, "My")] {
             if let Some(s) = saetze
                 .iter()
@@ -1029,6 +1088,89 @@ mod tests {
                 ausgabe::speichern(&plan, &p, &neu, false, false).unwrap()
             }
             crate::bemessung::zwang::altvergleich(&std::fs::read_to_string(plan).unwrap(), &html);
+        }
+    }
+}
+
+#[cfg(test)]
+mod ermuedung_abgleich {
+    use super::*;
+    use crate::{ausgabe, entwurf, plan::Plan};
+    #[test]
+    #[ignore = "Synthetischer DE/AT-Stand unter REBAR_ABGLEICH"]
+    fn ermuedung_austausch() {
+        let root = std::path::PathBuf::from(std::env::var_os("REBAR_ABGLEICH").unwrap());
+        for land in ["DE", "AT"] {
+            let dir = root.join("Bemessung").join(land);
+            let p = Plan::oeffnen(
+                &dir.join("Traeger.kplan"),
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+            assert_eq!(p.bezug.projekt_id, "STRUCT-REBAR-TEST");
+            let mut s = entwurf::lesen(&dir.join("Bewehrung.json"), &p).unwrap();
+            let f = s.fach.feld.as_ref().unwrap();
+            let z = f.layout(&f.entwurf).unwrap();
+            let bl = &mut s.blatt;
+            let mut profil = bl.profil(f);
+            let e = profil.ec2.get_mut(land).unwrap();
+            assert!(!serde_json::to_string(e).unwrap().contains("\"ermuedung\""));
+            for (name, v, m) in [
+                ("F1", "5", "-15"),
+                ("F2", "25", "-45"),
+                ("F3", "12", "-30"),
+                ("H1", "4", "-10"),
+                ("H2", "28", "-50"),
+            ] {
+                e.manuell.push(Last {
+                    name: name.into(),
+                    art: if name.starts_with('F') {
+                        "ULS_FAT"
+                    } else {
+                        "SLS_FREQ"
+                    }
+                    .into(),
+                    stelle: "3020".into(),
+                    seite: "innen".into(),
+                    kraft: ["0", "0", v, "0", m, "0"].map(String::from),
+                    quelle: "Synthetischer Wechsel für Abschnitt 6.8".into(),
+                });
+            }
+            let mut plan = crate::ermuedung::probe(land == "DE");
+            plan.bestaetigen(e, f, bl);
+            e.ermuedung = Some(plan);
+            let mut alt = e.clone();
+            alt.manuell.last_mut().unwrap().kraft[4] = "-60".into();
+            let mut b = Bericht::default();
+            alt.pruefen(bl, f, &f.entwurf, &z, &mut b);
+            assert!(
+                b.fehler.iter().any(|m| m.contains("Erneut bestätigen")),
+                "{:?}",
+                b.fehler
+            );
+            bl.profile.insert(crate::norm::schluessel(f), profil);
+            let b = bl.bericht(f, &f.entwurf, &z);
+            assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+            assert!(b.vergleich.iter().any(|m| m.contains("6.8 · Stand")));
+            assert_eq!(
+                b.vergleich
+                    .iter()
+                    .filter(|m| m.contains("Miner D") && !m.contains("maßgebender Stahl"))
+                    .count(),
+                5
+            );
+            let html = ausgabe::dokument(&p, &s, false, false).unwrap();
+            assert!(html.contains("Δσequ") && html.contains("Druckstrebe +Vz"));
+            let serialisiert = serde_json::to_vec(&s).unwrap();
+            let neu: entwurf::Stand = serde_json::from_slice(&serialisiert).unwrap();
+            assert_eq!(html, ausgabe::dokument(&p, &neu, false, false).unwrap());
+            println!(
+                "{land} · {}",
+                b.vergleich
+                    .iter()
+                    .find(|m| m.contains("maßgebender Stahl"))
+                    .unwrap()
+            );
         }
     }
 }

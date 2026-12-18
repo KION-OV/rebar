@@ -30,6 +30,8 @@ Der erste Build kann Pakete von crates.io laden. Mit vorhandenem Cargo-Cache lä
 
 ## Bewehrungspläne für Deutschland und Österreich
 
+Für Träger sind [Querschnitt, Langzeitverhalten und Zwang](docs/EC2.md), [Ermüdung](docs/Ermuedung.md), [Übergreifungsstöße](docs/Stossbereich.md) und [Dauerhaftigkeit und Deckung](docs/Deckung.md) getrennt bearbeitbar. Geometrie, Material und Anwendungsbereich müssen zur gewählten Grundlage passen. Ein Prüfprotokoll kann Unterschreitungen und offene Punkte enthalten. Diese sind vor der Weiterverwendung zu klären.
+
 [Planblatt 1:10](docs/Massstab.html) · [Bearbeitbares Testprojekt](beispiele/Zweifeldtraeger.json)
 
 Für eine direkte Ausgabe aller Träger aus einem lokalen Projekt verwende `kionov-rebar.exe Projekt.json --planblatt Ausgabe.html`. Die Ausgabedatei muss neu sein.

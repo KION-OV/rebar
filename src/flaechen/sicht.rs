@@ -22,6 +22,7 @@ pub struct Sicht {
     result: Option<Ergebnis>,
     darstellung: usize,
     varianten: super::varianten::Sicht,
+    deckungsgeometrie: Option<(String, R<crate::betondeckung::Geometrie>)>,
 }
 fn zahl(ui: &mut Ui, name: &str, x: &mut f64) {
     ui.label(name);
@@ -436,14 +437,14 @@ fn ergebnisse(
     ui.horizontal_wrapped(|ui| {
         ui.strong(format!(
             "{} Stäbe · {} Positionen · {:.1} kg",
-            e.plan.staebe.len(),
-            e.plan.positionen.len(),
-            e.plan.kg
+            e.anzahl(),
+            e.positionen(),
+            e.kg()
         ));
         ui.label(format!(
             "{:.2} m² · {:.1} kg/m²",
             e.plan.netto_m2,
-            e.plan.kg / e.plan.netto_m2
+            e.kg() / e.plan.netto_m2
         ));
     });
     let offen = e.offen.len();
@@ -503,6 +504,14 @@ fn ergebnisse(
         }
     });
     ec2::anzeigen(ui, &e.nachweis);
+    if let Some(q) = &e.randstahl {
+        ui.separator();
+        super::randstahl::anzeigen(ui, q);
+    }
+    if let Some(q) = &e.deckung {
+        ui.separator();
+        crate::deckung::anzeigen(ui, q);
+    }
     if let Some(q) = &e.durchstanzen {
         ui.separator();
         ui.strong("Durchstanzen");
@@ -621,6 +630,8 @@ impl Sicht {
                         {
                             f.eingabe = alt.eingabe.clone();
                             f.durchstanzen = alt.durchstanzen.clone();
+                            f.deckung = alt.deckung.clone();
+                            f.randstahl = alt.randstahl.clone();
                             if let Some(q) = &mut f.durchstanzen {
                                 q.stand.clear();
                             }
@@ -740,6 +751,8 @@ impl Sicht {
                 "Schnittgrößen",
                 "Bewehrung",
                 "Durchstanzen",
+                "Ränder und Öffnungen",
+                "Betondeckung",
                 "Plan und Nachweise",
             ]
             .iter()
@@ -807,6 +820,61 @@ impl Sicht {
                     }
                 }
             }
+            5 => match ec2::lagen(&f.eingabe, f.dicke_mm).and_then(|l| geometrie::verlegen(f, l)) {
+                Ok(plan) => {
+                    let mut daten = f.randstahl.take();
+                    super::randstahl::zeigen(ui, &mut daten, f, &plan);
+                    f.randstahl = daten;
+                }
+                Err(m) => {
+                    ui.colored_label(ui.visuals().error_fg_color, m);
+                    if f.randstahl.is_some() && ui.button("Randbewehrung entfernen").clicked() {
+                        f.randstahl = None;
+                    }
+                }
+            },
+            6 => {
+                ui.label("Die Seiten beziehen sich auf die verlegten Lagen X und Y. An Rändern und Öffnungen gilt die Reihenfolge −Z X, −Z Y, +Z X, +Z Y. Der kürzeste Abstand wird für jeden Rand und jede Lage ermittelt.");
+                let key = super::hash(&(
+                    &f.randstahl,
+                    &f.stahl,
+                    &f.quelle,
+                    f.quelle_hash(),
+                    &f.eingabe,
+                    f.dicke_mm,
+                    f.winkel_grad,
+                    &f.ringe_mm,
+                    f.randstart,
+                    f.rastergrenze,
+                    f.lagerlaenge_mm,
+                    f.dichte,
+                ));
+                if self
+                    .deckungsgeometrie
+                    .as_ref()
+                    .is_none_or(|(s, _)| s != &key)
+                {
+                    let result = ec2::lagen(&f.eingabe, f.dicke_mm)
+                        .and_then(|l| geometrie::verlegen(f, l))
+                        .and_then(|v| {
+                            let rand = f
+                                .randstahl
+                                .as_ref()
+                                .map(|q| super::randstahl::rechnen(q, f, &v))
+                                .transpose()?;
+                            geometrie::deckung(f, &v, rand.as_ref())
+                        });
+                    self.deckungsgeometrie = Some((key, result));
+                }
+                if let Some((_, daten)) = &self.deckungsgeometrie {
+                    match daten {
+                        Ok(g) => g.zeigen(ui, &mut f.deckung, &f.land, &f.region, &f.id),
+                        Err(m) => {
+                            crate::betondeckung::unvollstaendig(ui, &mut f.deckung, m.clone())
+                        }
+                    }
+                }
+            }
             _ => {}
         }
         ui.separator();
@@ -816,7 +884,7 @@ impl Sicht {
                 Ok(Ok(e)) => {
                     if job == &k && k == f.bestaetigt {
                         self.result = Some(e);
-                        self.seite = 5;
+                        self.seite = 7;
                         self.info.clear();
                     } else {
                         self.meldung(Err("Die Fläche wurde zwischenzeitlich geändert oder gewechselt. Ergebnis verworfen.".into()))
@@ -888,7 +956,7 @@ impl Sicht {
                 ctx.request_repaint();
             });
         }
-        if self.seite == 5 {
+        if self.seite == 7 {
             if let Some(e) = self
                 .result
                 .as_ref()

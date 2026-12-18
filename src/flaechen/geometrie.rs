@@ -10,6 +10,98 @@ fn orient(a: Punkt, b: Punkt, p: Punkt) -> f64 {
 fn dist(a: Punkt, b: Punkt) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
+fn distanz(p: Punkt, a: Punkt, b: Punkt) -> f64 {
+    let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    let q = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
+    let u = q.clamp(0., 1.);
+    dist(p, [a[0] + u * dx, a[1] + u * dy])
+}
+/// Kürzeste Strecke zwischen einer verlegten Stabachse und dem Betonrand.
+/// Die Kapsel um das gerade Stabende ist konservativ gegenüber dem ebenen Schnitt.
+fn distanz_rand(a: Punkt, b: Punkt, c: Punkt, d: Punkt) -> f64 {
+    if schnitt(a, b, c, d) {
+        0.
+    } else {
+        distanz(a, c, d)
+            .min(distanz(b, c, d))
+            .min(distanz(c, a, b))
+            .min(distanz(d, a, b))
+    }
+}
+pub(super) fn deckung(
+    f: &Feld,
+    v: &Verlegung,
+    rand: Option<&randstahl::Ergebnis>,
+) -> R<crate::betondeckung::Geometrie> {
+    let mut g = crate::betondeckung::Geometrie::default();
+    let lagen = ec2::lagen(&f.eingabe, f.dicke_mm)?;
+    let hilfe = rand.map(|r| r.staebe.as_slice()).unwrap_or_default();
+    let gruppen = |q: &mut Vec<(f64, f64, Option<f64>)>,
+                   abstand: &dyn Fn(&randstahl::Stab) -> f64| {
+        let mut mind = BTreeMap::new();
+        for s in hilfe {
+            let c = abstand(s) - 0.5 * s.d;
+            let m = mind.entry(s.d.to_bits()).or_insert(c);
+            *m = f64::min(*m, c);
+        }
+        for (d, c) in mind {
+            q.push((f64::from_bits(d), c, None))
+        }
+    };
+    for (i, paar) in lagen.chunks_exact(2).enumerate() {
+        let name = if f.eingabe.wand {
+            ["Seite −Z", "Seite +Z"][i]
+        } else {
+            ["Unterseite", "Oberseite"][i]
+        };
+        let mut q = paar
+            .iter()
+            .map(|&[d, _, a]| (d, a - d / 2., Some(a)))
+            .collect::<Vec<_>>();
+        gruppen(&mut q, &|s| {
+            s.lokal_mm
+                .iter()
+                .map(|p| f.dicke_mm / 2. + if i == 0 { p[2] } else { -p[2] })
+                .fold(f64::INFINITY, f64::min)
+        });
+        g.zufuegen(name, &q)?;
+    }
+    for (i, r) in f.grundriss().iter().enumerate() {
+        let mut naechste = [f64::INFINITY; 4];
+        for s in &v.staebe {
+            for (p, q) in kanten(r) {
+                let a = distanz_rand(s.a, s.b, p, q);
+                naechste[s.lage] = naechste[s.lage].min(a)
+            }
+        }
+        let name = if i == 0 {
+            "Außenrand".into()
+        } else {
+            format!("Öffnung {i}")
+        };
+        let mut q = lagen
+            .iter()
+            .zip(naechste)
+            .map(|(&[d, _, _], a)| (d, a - d / 2., None))
+            .collect::<Vec<_>>();
+        gruppen(&mut q, &|s| {
+            let mut min = f64::INFINITY;
+            for st in s.lokal_mm.windows(2) {
+                let [a, b] = [0, 1].map(|i| [st[i][0], st[i][1]]);
+                for (u, w) in kanten(r) {
+                    min = min.min(if dist(a, b) < EPS {
+                        distanz(a, u, w)
+                    } else {
+                        distanz_rand(a, b, u, w)
+                    });
+                }
+            }
+            min
+        });
+        g.zufuegen(&name, &q)?;
+    }
+    Ok(g)
+}
 pub(super) fn flaeche(r: &[Punkt]) -> f64 {
     kanten(r).map(|(a, b)| orient(r[0], a, b)).sum::<f64>() * 0.5
 }
