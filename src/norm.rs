@@ -232,7 +232,21 @@ impl Blatt {
             b.fehlt("Freigegebenes STRUCT-Ergebnis")
         }
         b.fehlt("Fachprüfung von Bügelschluss, Querstab im Haken, Umlenkpressung, Verankerung und Stößen");
+        if let Some(l) = &f.lauf {
+            b.notiz(l.text());
+            b.fehlt("STRUCT-Analyse · Bemessungsfreigabe separat prüfen");
+        }
+        if !f.kontext.is_empty() {
+            b.notiz(format!("Manueller Geometrieabgleich · {}", f.kontext));
+        }
         f.laengspruefung(&mut b);
+        if f.laengs
+            .as_ref()
+            .is_some_and(|l| l.verbund.land != self.land)
+        {
+            b.fehler
+                .insert("Verbund · Regelgebiet mit dem Planblatt abgleichen.".into());
+        }
         if let Some(msg) = f.schlussfehler(v, z) {
             b.fehlt(&msg)
         }
@@ -278,7 +292,7 @@ impl Blatt {
             ));
             let mut rollen = vec![("Ecke", a.radius)];
             if let Some(h) = &a.haken {
-                for (seite, [winkel, r, l]) in [("links", h.links), ("rechts", h.rechts)] {
+                for (seite, [winkel, r, l]) in [(h.namen()[0], h.links), (h.namen()[1], h.rechts)] {
                     rollen.push((seite, Some(r)));
                     if de {
                         let soll = if winkel >= 150 {

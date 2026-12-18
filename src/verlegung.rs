@@ -576,6 +576,37 @@ impl Ansicht {
                 p.text(at(*von, 0., 0.), Align2::LEFT_BOTTOM, id, sem(11.), RED);
             }
         }
+        for (id, d, e) in f.enden() {
+            let col = if z.konflikte.iter().any(|k| k.contains(&id)) {
+                RED
+            } else {
+                NAVY
+            };
+            let strich = Stroke::new((scale * d as f32).max(1.5), col);
+            if schnitt {
+                let pts = e.schnitt(selected);
+                for [x, y] in &pts {
+                    p.circle_filled(at(selected, *x as f32, *y as f32), strich.width / 2., col);
+                }
+                for pair in pts.windows(2) {
+                    p.line_segment(
+                        [
+                            at(selected, pair[0][0] as f32, pair[0][1] as f32),
+                            at(selected, pair[1][0] as f32, pair[1][1] as f32),
+                        ],
+                        strich,
+                    );
+                }
+            } else {
+                let pt = |[s, x, y]: [f64; 3]| {
+                    r.center()
+                        + scale * (proj(s as f32, x as f32, y as f32) - ext.center().to_vec2())
+                };
+                for pair in e.punkte.windows(2) {
+                    p.line_segment([pt(pair[0]), pt(pair[1])], strich);
+                }
+            }
+        }
         for (id, x, y, d) in &s.longitudinal_mm {
             let (von, bis) = f.grenzen(id);
             if von >= bis || schnitt && !f.vorhanden(id, selected) {

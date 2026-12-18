@@ -258,6 +258,7 @@ pub fn rueckgabe(
         return Err("Trägereingabe erst abschließen.".into());
     }
     let feld = s.fach.feld.as_ref().ok_or("Kein Feld ausgewählt.")?;
+    p.abgleich(feld)?;
     s.blatt.sperre(feld, &feld.entwurf)?;
     let mut result = if register {
         let (id, request) = s
@@ -266,6 +267,13 @@ pub fn rueckgabe(
             .ok_or("PLAN-Auftrag zuerst verknüpfen.")?;
         if id != &feld.quelle.plan.member_id || &auftrag(p, id)? != request {
             return Err("Auftrag oder Auswahl hat sich geändert.".into());
+        }
+        if feld.lauf.as_ref().is_some_and(|l| {
+            request["snapshotHash"] != l.snapshot || request["modelId"] != l.modell
+        }) {
+            return Err(
+                "Rechenlauf und PLAN-Auftrag beziehen sich auf verschiedene Modelle.".into(),
+            );
         }
         let mut payload = feld.payload()?;
         payload["draftOnly"] = true.into();

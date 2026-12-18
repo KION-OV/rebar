@@ -623,15 +623,23 @@
           "schluss": "Doppelhaken",
           "staebe": {
             "L1": {
-              "von": "40",
+              "von": "80",
               "bis": "4960",
               "links": [
-                "260",
+                "220",
                 "240"
               ],
               "rechts": [
                 "260",
                 "240"
+              ],
+              "winkel": [
+                {
+                  "richtung": "unten",
+                  "radius": "35",
+                  "schenkel": "80"
+                },
+                null
               ]
             },
             "L2": {
@@ -714,7 +722,20 @@
                 "L5"
               ]
             }
-          ]
+          ],
+          "verbund": {
+            "land": "AT",
+            "beleg": "Synthetische Prüfdaten · keine Normwerte",
+            "sigma": "180",
+            "fbd": "3",
+            "faktor": "1",
+            "minimum": "200",
+            "stoss": "1,5",
+            "lmin": "350",
+            "fenster": "390",
+            "anteil": "50",
+            "dorn": "56"
+          }
         }
       }
     },

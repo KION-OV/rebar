@@ -40,7 +40,62 @@ impl Bauteil {
         format!("{} · {}", self.art, self.token)
     }
 }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Koerper {
+    pub token: Option<String>,
+    pub info: String,
+    pub daten: serde_json::Value,
+    pub ebene: usize,
+}
+impl Koerper {
+    pub fn beschreibung(&self) -> Vec<String> {
+        let v = &self.daten;
+        let mut teile = vec![];
+        let mm = |z: &serde_json::Value| {
+            z.as_f64()
+                .map_or_else(|| "offen".into(), |m| format!("{:.1} mm", 1000. * m))
+        };
+        if let Some(s) = v["typ"]["schichten"].as_array() {
+            for (i, k) in s.iter().enumerate() {
+                teile.push(format!(
+                    "Schicht {i} · {} · {} · {}",
+                    k["rolle"],
+                    k["stoff"],
+                    mm(&k["dicke"])
+                ))
+            }
+            if let Some(oe) = v["oeffnungen"].as_array() {
+                for o in oe {
+                    let schicht = if o["schichten"].is_null() {
+                        "alle Schichten".into()
+                    } else {
+                        format!("Schichten {}", o["schichten"])
+                    };
+                    teile.push(format!("Öffnung {} · {} · {schicht}", o["id"], o["name"]));
+                }
+            }
+            for (k, name) in [("gefaelle", "Gefälle"), ("raender", "Randanschluss")] {
+                if let Some(e) = v[k].as_array() {
+                    for x in e {
+                        teile.push(format!("{name} · {x}"))
+                    }
+                }
+            }
+        } else {
+            teile.push(format!(
+                "Wandprofil {} · Enddicke {} · Endhöhe {} · Bogen {} · Neigung {}",
+                v["key"],
+                mm(&v["end_depth"]),
+                mm(&v["end_height"]),
+                v["bow"],
+                v["lean"]
+            ));
+        }
+        teile
+    }
+}
 pub struct Plan {
+    pub koerper: Vec<Koerper>,
     pub pfad: Option<std::path::PathBuf>,
     pub revision_id: String,
     pub name: String,
@@ -58,6 +113,10 @@ struct Header {
 }
 #[derive(Deserialize)]
 struct Book {
+    #[serde(default)]
+    decken: serde_json::Value,
+    #[serde(default)]
+    volumes: serde_json::Value,
     meta: Meta,
     #[serde(default)]
     house: Option<Haus>,
@@ -137,6 +196,7 @@ impl Plan {
             teile: vec![],
             hoehen: vec![],
             ebenen: vec!["Träger".into()],
+            koerper: vec![],
             aktiv: 0,
         }
     }
@@ -232,6 +292,7 @@ impl Plan {
             teile,
             hoehen: vec![],
             ebenen: vec!["EG".into(), "1. OG".into()],
+            koerper: vec![],
             aktiv: 0,
         }
     }
@@ -249,6 +310,57 @@ impl Plan {
             n,
             bild.rows.keys().cloned().collect(),
         )?;
+        let mut koerper = Vec::new();
+        if let Some(liste) = h.book.decken.get("liste") {
+            for (key, d) in liste.as_object().ok_or("BIM-12 · Deckenliste unlesbar.")? {
+                if d["id"].as_u64().is_none_or(|id| id.to_string() != *key) {
+                    return Err("BIM-12 · Decken-ID widersprüchlich.".into());
+                }
+                let i = d["ebene"]
+                    .as_u64()
+                    .filter(|i| *i < n as u64)
+                    .ok_or("Decke ohne gültiges Geschoss.")? as usize;
+                let slot = format!("decke/{key}");
+                let token = match h.other.iter().flatten().find(|e| e.slot == slot) {
+                    Some(e) if e.kind == "SLAB" => Some(e.token.clone()),
+                    Some(_) => return Err(format!("PLAN · {slot} ist keine Decke.")),
+                    None => None,
+                };
+                let id = token.clone().unwrap_or_else(|| {
+                    format!("{}/{} (lokale Fachreferenz)", h.book.meta.uid, slot)
+                });
+                let uk = d["unterkante"]
+                    .as_f64()
+                    .zip(hoehen[i].ffb_mm)
+                    .map(|(z, h)| format!("{:.1} mm", 1000. * z + h as f64))
+                    .unwrap_or_else(|| "offen".into());
+                let anzahl = |v: &serde_json::Value| v.as_array().map_or(0, Vec::len);
+                let info=format!("BIM-12 · {id} · Ebene {i} · UK {uk} · {} Schichten · {} Konturpunkte · {} Gefälle · {} Öffnungen · {} Ränder",anzahl(&d["typ"]["schichten"]),anzahl(&d["kontur"]),anzahl(&d["gefaelle"]),anzahl(&d["oeffnungen"]),anzahl(&d["raender"]));
+                koerper.push(Koerper {
+                    token,
+                    info,
+                    daten: d.clone(),
+                    ebene: i,
+                });
+            }
+        }
+        let mut sonder = std::collections::BTreeSet::new();
+        if let Some(forms) = h.book.volumes.get("forms") {
+            for (key, v) in forms.as_object().ok_or("BIM-10 · Wandprofile unlesbar.")? {
+                let mut passend = bild
+                    .rows
+                    .iter()
+                    .filter(|(_, r)| r.class == "WALL" && r.local.to_string() == *key);
+                let (token, row) = passend.next().ok_or("BIM-10 · Wand-ID ohne Zuordnung.")?;
+                if passend.next().is_some() {
+                    return Err(format!(
+                        "BIM-10 · Wand {key} geschossübergreifend mehrdeutig."
+                    ));
+                }
+                sonder.insert(token.clone());
+                koerper.push(Koerper{token:Some(token.clone()),info:format!("BIM-10 · Wand {token} · Ebene {} · Sonderprofil, Achse nur zur Orientierung",row.floor),daten:v.clone(),ebene:row.floor as usize});
+            }
+        }
         let (aktiv, datum) = h
             .book
             .house
@@ -311,7 +423,11 @@ impl Plan {
             }
             teile.push(Bauteil {
                 token: token.clone(),
-                art: typ.into(),
+                art: if sonder.contains(token) {
+                    "Sonderwand · Bezugsachse".into()
+                } else {
+                    typ.into()
+                },
                 geschoss: row.floor as usize,
                 a: e.a,
                 b: e.b,
@@ -325,6 +441,7 @@ impl Plan {
         }
         let meta = h.book.meta;
         Ok(Self {
+            koerper,
             pfad: Some(path.to_owned()),
             revision_id: meta.revision.clone(),
             name: meta.project,
@@ -339,6 +456,17 @@ impl Plan {
             aktiv,
             teile,
         })
+    }
+    pub fn abgleich(&self, f: &crate::fach::Feld) -> Result<(), String> {
+        if self.index(&f.quelle.plan.member_id).is_some_and(|i| {
+            self.koerper
+                .iter()
+                .any(|k| k.ebene == self.teile[i].geschoss)
+        }) && f.kontext.trim().is_empty()
+        {
+            return Err("PLAN · Sonderwände und Schichtdecken im Trägergeschoss manuell abgleichen und dokumentieren.".into());
+        }
+        Ok(())
     }
     pub fn anzahl(&self, typ: &str) -> usize {
         self.teile.iter().filter(|v| v.art == typ).count()

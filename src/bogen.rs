@@ -8,11 +8,39 @@ type Punkt = [f64; 2];
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Haken {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seitlich: bool,
     pub unten: bool,
     pub abstand: i32,
     // Je Ende Winkel in Grad, Achsradius und gerade Länge in mm
     pub links: [i32; 3],
     pub rechts: [i32; 3],
+}
+impl Haken {
+    pub fn typ(&self) -> &'static str {
+        match (self.links[0], self.rechts[0]) {
+            (90, 90) => "Winkelpaar",
+            (135, 135) => "Hakenpaar",
+            (180, 180) => "Schlaufenpaar",
+            (a, b) if a != b => "Mischschluss",
+            _ => "Doppelhaken",
+        }
+    }
+    pub fn lage(&self) -> &'static str {
+        match (self.seitlich, self.unten) {
+            (false, false) => "oben",
+            (false, true) => "unten",
+            (true, false) => "links",
+            (true, true) => "rechts",
+        }
+    }
+    pub fn namen(&self) -> [&'static str; 2] {
+        if self.seitlich {
+            ["oben", "unten"]
+        } else {
+            ["links", "rechts"]
+        }
+    }
 }
 pub fn eingabe(ui: &mut Ui, wert: &mut Option<Haken>) {
     let mut aktiv = wert.is_some();
@@ -24,12 +52,20 @@ pub fn eingabe(ui: &mut Ui, wert: &mut Option<Haken>) {
     }
     if let Some(h) = wert {
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut h.unten, false, "Oben");
-            ui.selectable_value(&mut h.unten, true, "Unten");
+            for (i, name) in ["Oben", "Unten", "Links", "Rechts"].iter().enumerate() {
+                if ui
+                    .selectable_label(h.seitlich == (i >= 2) && h.unten == (i % 2 == 1), *name)
+                    .clicked()
+                {
+                    h.seitlich = i >= 2;
+                    h.unten = i % 2 == 1;
+                }
+            }
             ui.label("Abstand der Bogenanfänge");
             ui.add(DragValue::new(&mut h.abstand).suffix(" mm"));
         });
-        for (seite, werte) in [("Links", &mut h.links), ("Rechts", &mut h.rechts)] {
+        let [a, b] = h.namen();
+        for (seite, werte) in [(a, &mut h.links), (b, &mut h.rechts)] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(seite);
                 for (n, t) in werte
@@ -41,6 +77,13 @@ pub fn eingabe(ui: &mut Ui, wert: &mut Option<Haken>) {
                 }
             });
         }
+        ui.label(format!(
+            "{} · Schluss {} · {}° und {}°",
+            h.typ(),
+            h.lage(),
+            h.links[0],
+            h.rechts[0]
+        ));
         ui.label("Beide Enden biegen zur Innenseite. Die tatsächliche Achslänge ersetzt die pauschale Zugabe.");
     }
 }
@@ -145,6 +188,30 @@ impl Vorgabe {
     pub fn kurve(&self, rect: [f32; 4]) -> Result<Kurve, String> {
         use Teil::*;
         let h = self.haken.as_ref().ok_or("Hakenführung fehlt.")?;
+        if h.seitlich {
+            let mut v = self.clone();
+            v.haken.as_mut().unwrap().seitlich = false;
+            let mut k = v.kurve([rect[1], rect[0], rect[3], rect[2]])?;
+            for e in &mut k.teile {
+                match e {
+                    Linie(a, b) => {
+                        a.swap(0, 1);
+                        b.swap(0, 1)
+                    }
+                    Bogen {
+                        zentrum,
+                        start,
+                        winkel,
+                        ..
+                    } => {
+                        zentrum.swap(0, 1);
+                        *start = Q - *start;
+                        *winkel = -*winkel
+                    }
+                }
+            }
+            return Ok(k);
+        }
         let [l, t, b, u] = rect.map(f64::from);
         let d = self.diameter as f64;
         let r = self.radius.ok_or("Biegeachsenradius fehlt.")? as f64;
@@ -251,5 +318,28 @@ impl Vorgabe {
             gerade_mm,
             bogen_mm,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn seitliche_schliessung() {
+        let mut f = crate::fach::Fach::beispiel().feld.unwrap().eingabe;
+        f.haken = Some(super::Haken {
+            abstand: 70,
+            links: [90, 25, 60],
+            rechts: [135, 25, 60],
+            ..Default::default()
+        });
+        let a = f.kurve([30., 40., 270., 510.]).unwrap();
+        let h = f.haken.as_mut().unwrap();
+        h.seitlich = true;
+        assert_eq!(h.typ(), "Mischschluss");
+        let b = f.kurve([40., 30., 510., 270.]).unwrap();
+        assert!((a.laenge() - b.laenge()).abs() < 1e-8);
+        for [x, y] in a.punkte() {
+            assert!(b.abstand([y, x]) < 1e-6);
+        }
     }
 }

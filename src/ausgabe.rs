@@ -62,6 +62,27 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
         .collect::<Vec<_>>()
         .join(" L");
     write!(svg,"<h3>Längsansicht · abgewickelt · ohne Maßstab</h3><svg viewBox='0 0 1000 325' width='100%' font-size='14'><path d='M60 65 H940 L{contour} Z' fill='#f4f6f7' stroke='#26394b'/>").unwrap();
+    let enden = f.enden();
+    for (_, d, e) in &enden {
+        let pts = e
+            .punkte
+            .iter()
+            .map(|p| {
+                format!(
+                    "{:.3},{:.3}",
+                    60. + 880. * p[0] / len as f64,
+                    65. + p[2] * scale
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        write!(
+            svg,
+            "<polyline points='{pts}' fill='none' stroke='#112033' stroke-width='{}'/>",
+            (*d as f64 * scale).max(1.)
+        )
+        .unwrap();
+    }
     for (id, _, y, d) in &q.structure.longitudinal_mm {
         let (von, bis) = f.grenzen(id);
         let (a, b) = (at(von), at(bis));
@@ -135,6 +156,12 @@ fn bild(f: &Feld, z: &Layout, payload: &serde_json::Value) -> String {
             )
             .unwrap();
         }
+        for (_, d, e) in &enden {
+            let pts = e.schnitt(x);
+            if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
+                write!(cuts,"<path d='M{} {} L{} {}' stroke='#123' stroke-linecap='round' stroke-width='{d}'/>",a[0],a[1],b[0],b[1]).unwrap();
+            }
+        }
         for (id, xx, yy, diam) in &q.structure.longitudinal_mm {
             if !f.vorhanden(id, x) {
                 continue;
@@ -181,11 +208,31 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         let t = &q.plan;
         let b = &q.structure;
         let v = &f.entwurf;
+        p.abgleich(f)?;
         s.blatt.sperre(f, v)?;
         let payload = f.payload().map_err(|e| format!("{} · {e}", t.member_id))?;
         let z = f.layout(v)?;
         let lage = p.lage(f);
         let profil = s.blatt.profil(f);
+        if !csv {
+            if let Some(l) = &f.lauf {
+                write!(out,"<h3>STRUCT · Analysebezug</h3><p>{} · SHA-256 {}</p><table><tr><th>Fall</th><th>Element</th><th>A · N Vy Vz Mt My Mz [kN, kNm]</th><th>B · N Vy Vz Mt My Mz [kN, kNm]</th></tr>",html(&l.text()),html(&l.dateihash)).unwrap();
+                for (fall, werte) in &l.faelle {
+                    for (i, werte) in werte {
+                        write!(
+                            out,
+                            "<tr><td>{}</td><td>{}</td><td>{:?}</td><td>{:?}</td></tr>",
+                            html(fall),
+                            i,
+                            &werte[..6],
+                            &werte[6..]
+                        )
+                        .unwrap();
+                    }
+                }
+                out += "</table>";
+            }
+        }
         let bericht = s.blatt.bericht(f, v, &z);
         let mut positionen =
             std::collections::BTreeMap::<String, (String, i32, u64, Option<f64>)>::new();
@@ -277,10 +324,12 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             let kurve = form.kurve(rechteck).ok();
             let info = if let Some(h) = &form.haken {
                 format!(
-                    "{} · Abstand {} · links {:?} / rechts {:?} (°, R, mm)",
-                    if h.unten { "unten" } else { "oben" },
+                    "{} · Abstand {} · {} {:?} / {} {:?} (°, R, mm)",
+                    format!("{} {}", h.typ(), h.lage()),
                     h.abstand,
+                    h.namen()[0],
                     h.links,
+                    h.namen()[1],
                     h.rechts
                 )
             } else {
@@ -396,6 +445,9 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                             .unwrap_or_default(),
                     ];
                     let mut cells = cells.to_vec();
+                    if let Some(l) = &f.lauf {
+                        cells[3].push_str(&format!(" · STRUCT {}", l.run));
+                    }
                     cells.push("Bügel".into());
                     cells.resize(54, String::new());
                     if muster.is_empty() {

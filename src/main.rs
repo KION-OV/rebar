@@ -21,6 +21,8 @@ mod planauftrag;
 mod planblatt;
 mod profil;
 mod projekt;
+mod rechenlauf;
+mod verbund;
 mod verlegung;
 mod vermassung;
 

@@ -104,6 +104,10 @@ pub struct Quelle {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Feld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lauf: Option<crate::rechenlauf::Lauf>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kontext: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laengs: Option<crate::laengs::Detail>,
     pub quelle: Quelle,
     pub entwurf: Vorgabe,
@@ -128,6 +132,8 @@ impl Fach {
     pub fn neu(q: Quelle) -> Self {
         Self {
             feld: Some(Feld {
+                lauf: None,
+                kontext: String::new(),
                 laengs: None,
                 entwurf: q.structure.initial.clone(),
                 eingabe: q.structure.proposal.clone(),
@@ -147,6 +153,9 @@ impl Fach {
                 return Err("Doppelte Trägerkennung.".into());
             }
             f.quelle.pruefen(p)?;
+            if let Some(l) = &f.lauf {
+                l.abgleich(p, &f.quelle)?;
+            }
             if p.bezug.beispiel
                 && Some(&f.quelle) != Self::beispiel().feld.as_ref().map(|x| &x.quelle)
             {
@@ -685,6 +694,8 @@ impl Feld {
                 }
             }
         }
+        let konflikte = self.bogenkonflikte(v, &z);
+        z.konflikte.extend(konflikte);
         if z.achsen.is_empty() {
             return Err("Keine freie Feldachse.".into());
         }
@@ -737,7 +748,11 @@ impl Fach {
         self.pruefen(p)?;
         if let Some(path) = &p.pfad {
             let neu = Plan::oeffnen(path, &std::sync::atomic::AtomicBool::new(false))?;
-            if neu.bezug != p.bezug || neu.hoehen != p.hoehen || neu.ebenen != p.ebenen {
+            if neu.koerper != p.koerper
+                || neu.bezug != p.bezug
+                || neu.hoehen != p.hoehen
+                || neu.ebenen != p.ebenen
+            {
                 return Err("PLAN-Stand geändert. Bitte neu öffnen.".into());
             }
             if self.alle().any(|f| !f.quelle.manuell()) {
@@ -905,7 +920,7 @@ impl Feld {
             rows.push(json!({"axisCurveMm":form.kurve(layout.rechteck).ok(),"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
         }
         Ok(
-            json!({"longitudinalInput":self.laengs,"longitudinalSchedule":detail,"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
+            json!({"analysisReference":self.lauf,"geometryReview":self.kontext,"longitudinalInput":self.laengs,"longitudinalSchedule":detail,"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
         )
     }
 }
@@ -950,6 +965,7 @@ mod tests {
             abstand: 70,
             links: [135, 25, 60],
             rechts: [135, 25, 60],
+            seitlich: false,
             unten: false,
         });
         let mut lager = f.quelle.structure.initial.clone();

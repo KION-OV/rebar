@@ -118,6 +118,20 @@ Internes KIONOV-Projekt. Die mitgelieferten Schriften und Symbole behalten ihre 
 2. Trage je Stab Anfang und Ende entlang der räumlichen Achse in mm ein. Gib an freien Enden die tatsächlich reservierte gerade Verankerung und das geforderte Maß an. An Stoßenden bleiben beide Felder leer.
 3. Verbinde die Stäbe in Achsrichtung mit **+ Übergreifungsstoß**. Gib Mindestlänge, maximalen lichten Abstand und die Station für den Wechsel der Anrechnung vor.
 4. Wähle je **Nachweisabschnitt** die Stäbe aus und erfasse Lage, Stationen und As in cm² aus der Bemessung. Prüfe die Teilergebnisse und bestätige die Übereinstimmung. Änderungen am Quellstand oder den Detailangaben verlangen eine erneute Bestätigung. Unvollständige Eingaben lassen sich lokal speichern und korrigieren.
-5. Die Ausgabe trennt Bügel und gerade Längsstäbe. Im CSV bezeichnet Art die Zeilen für Bügel, Stab, Stoß und As. Die Längenmasse wird je Durchmesser eingegeben. Die Bestätigung dokumentiert die Zuordnung im Entwurf und ist keine Freigabe.
+5. Die Ausgabe trennt Bügel und Längsstäbe. Im CSV bezeichnet Art die Zeilen für Bügel, Stab, Stoß und As. Die Längenmasse wird je Durchmesser eingegeben. Die Bestätigung dokumentiert die Zuordnung im Entwurf und ist keine Freigabe.
 
 [Übungsdatei mit Stoß](beispiele/Laengsbewehrung.json) enthält ausschließlich synthetische Eingaben. Die Bestätigung ist bewusst offen. Nach dem Prüfen und Bestätigen liegen L3 und L5 von 2200 bis 2800 mm nebeneinander. Ab 2500 mm zählt L5 anstelle von L3. Mit L4 ergeben sich unten durchgehend 3,079 cm² im nachgewiesenen Bereich von 300 bis 4700 mm.
+
+### Verbund und Endformen
+
+Für Längsstahl unter **Längsbewehrung** das Land passend zum Planblatt und die projektbezogene Quelle einschließlich Ausgabestand eintragen. Der Ansatz für Stahlspannung und Verbundfestigkeit lässt sich am Einzelstab überschreiben. Faktoren und Minima gelten für den Träger. Bei Stößen die Suchweite je Seite, den zulässigen Flächenanteil und den Gesamtfaktor einschließlich des angesetzten Stoßanteils angeben. Unbestätigte oder unvollständige Altstände bleiben bearbeitbar. Die Ausgabe mit Längsstahl erfordert eine neue Bestätigung.
+
+Für eine 90°-Verankerung den Anfang oder das Ende der geraden Hauptachse als Tangentenstation eingeben. Die vorhandene Strecke bezeichnet nur den geraden Abschnitt auf der Hauptachse. Den Achsradius, die Richtung im Schnitt und die gerade Länge nach dem Bogen gesondert eintragen. Der Mindestdorn ist eine Fachvorgabe. Beim Bügel lässt sich der Schluss oben, unten, links oder rechts anordnen. Die Enden heißen beim seitlichen Schluss oben und unten. Die genauen Bezeichnungen und Rechengrenzen stehen in der [Normprüfung](docs/Normpruefung.md).
+
+### STRUCT-Bericht zur PLAN-Linie
+
+Eine echte PLAN-Datei öffnen, die Linie wählen und den Träger anlegen oder bearbeiten. Unter **STRUCT · globalen Rechenlauf zuordnen** den lokalen JSON-Pfad und die Modellkennung aus PLAN eintragen. Den Bericht prüfen und erst nach Abgleich der Grundachse, Versätze und Maße zuordnen. Übernommen werden die absoluten Z-Werte einschließlich Z-Versatz und b/h. Die Grundrissachse bleibt bei PLAN. Horizontale Exzentrizitäten sind als Bezug der Analyse sichtbar. Lokale Endkräfte stehen je Lastfall und Element zur Verfügung. Beim Lösen der Zuordnung bleiben die Maße zur manuellen Bearbeitung erhalten.
+
+Akzeptiert werden Berichte mit Modell und Snapshot oder ein entsprechender PLAN-Entwurf mit result.payload. Eine Modellkennung fehlt bei nicht verknüpften STRUCT-Berichten. Dann ist eine eindeutige Zuordnung nicht möglich. Der Import erwartet eine gerade, gleichgerichtete Achse, konstanten Querschnitt und ganze Millimeter. Er prüft die Konsistenz des Rechenlaufkennzeichens und speichert den Dateiprüfwert. Er löst das FEM-System nicht erneut. Ein neuer Bericht ist ausdrücklich einzulesen. Eine geänderte PLAN-Revision erfordert eine neue Zuordnung.
+
+Unter **PLAN · Sonderwände und Schichtdecken prüfen** stehen die Originaldaten der BIM-10- und BIM-12-Körper. Das sind Kontextdaten ohne automatische Verschneidung mit der Bewehrung. Bei einem Körper im Trägergeschoss den Abgleich dokumentieren und gegebenenfalls Sperrbereiche ergänzen. Das Original bleibt schreibgeschützt.

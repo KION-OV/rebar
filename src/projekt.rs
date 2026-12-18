@@ -42,6 +42,18 @@ impl Fach {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Formular {
+    #[serde(default)]
+    pub lauf: Option<crate::rechenlauf::Lauf>,
+    #[serde(default)]
+    pub kontext: String,
+    #[serde(skip)]
+    pub datei: String,
+    #[serde(skip)]
+    pub modell: String,
+    #[serde(skip)]
+    pub meldung: String,
+    #[serde(skip)]
+    pub vorschau: Option<crate::rechenlauf::Lauf>,
     pub ersetzt: Option<String>,
     pub sperren: String,
     pub id: String,
@@ -104,6 +116,16 @@ impl Formular {
         let v = &f.entwurf;
         let [a, b] = t.axis_mm;
         Self {
+            lauf: f.lauf.clone(),
+            kontext: f.kontext.clone(),
+            datei: String::new(),
+            modell: f
+                .lauf
+                .as_ref()
+                .map(|l| l.modell.clone())
+                .unwrap_or_default(),
+            meldung: String::new(),
+            vorschau: None,
             sperren: t
                 .exclusions_mm
                 .iter()
@@ -297,7 +319,12 @@ impl Formular {
             },
         };
         q.pruefen(p)?;
+        if let Some(l) = &self.lauf {
+            l.abgleich(p, &q)?;
+        }
         let f = Feld {
+            lauf: self.lauf.clone(),
+            kontext: self.kontext.clone(),
             laengs: None,
             quelle: q,
             entwurf: v.clone(),
@@ -313,6 +340,7 @@ impl Formular {
         ui.label(txt(
             "Alle Maße in mm. Mehrere Werte mit Leerzeichen trennen. Freigaben bleiben extern.",
         ));
+        self.import_ui(ui, plan);
         let sperre = self.ersetzt.is_some();
         let row = |ui: &mut Ui, name: &str, s: &mut String| {
             ui.horizontal_wrapped(|ui| {
@@ -482,6 +510,7 @@ mod tests {
             abstand: 70,
             links: [135, 25, 60],
             rechts: [135, 25, 60],
+            seitlich: false,
             unten: false,
         });
         a.haken = "Doppelhaken".into();
@@ -519,6 +548,7 @@ mod tests {
             abstand: 70,
             links: [135, 25, 60],
             rechts: [135, 25, 60],
+            seitlich: false,
             unten: false,
         });
         form.profile = "5000 400 650".into();

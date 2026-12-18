@@ -1,4 +1,4 @@
-//! Gerader Längsstahl. Länge, Verankerungsstrecke und Anrechnungsbereich sind getrennt.
+//! Längsstahl. Länge, Verankerungsstrecke und Anrechnungsbereich sind getrennt.
 use crate::{
     fach::{Feld, Quelle, Vorgabe},
     norm::Bericht,
@@ -15,6 +15,7 @@ pub struct Detail {
     pub person: String,
     pub stahl: String,
     pub schluss: String,
+    pub verbund: crate::verbund::Verbund,
     pub staebe: BTreeMap<String, Stab>,
     pub stoesse: Vec<Stoss>,
     pub felder: Vec<Bedarf>,
@@ -26,6 +27,8 @@ pub struct Stab {
     pub von: String,
     pub bis: String,
     // Gerade Anker, links und rechts jeweils tatsächlich zugewiesene Länge und Soll.
+    pub lokal: Option<[String; 2]>,
+    pub winkel: [Option<crate::verbund::Winkel>; 2],
     pub links: [String; 2],
     pub rechts: [String; 2],
 }
@@ -66,6 +69,12 @@ pub struct Position {
     pub ende: i32,
     pub links: String,
     pub rechts: String,
+    pub winkel: Vec<crate::verbund::Ende>,
+    pub grund: f64,
+    pub zuschnitt_mm: f64,
+    pub gerade_mm: f64,
+    pub bogen_mm: f64,
+    pub nachweis: String,
     pub flaeche: f64,
 }
 #[derive(Serialize, Debug)]
@@ -76,6 +85,9 @@ pub struct Verbindung {
     pub bis: i32,
     pub uebergang: i32,
     pub soll: i32,
+    pub nachweis: String,
+    pub anteil_prozent: Option<f64>,
+    pub erforderlich_mm: Option<f64>,
     pub licht: f64,
     pub max: i32,
 }
@@ -128,9 +140,17 @@ impl Feld {
             if a.haken.is_none() || a.radius.is_none() {
                 return Some(format!("{name} · Hakenführung oder Eckradius fehlt. Unbekannter Bügelschluss sperrt die Ausgabe."));
             }
-            if let Some(h) = &a.hook {
-                if !h.trim().is_empty() && !h.trim().eq_ignore_ascii_case("Doppelhaken") {
-                    return Some(format!("{name} · Schließform „{h}“ nicht unterstützt. Doppelhaken geometrisch festlegen."));
+            let h = a.haken.as_ref().unwrap();
+            for typ in a
+                .hook
+                .iter()
+                .filter(|s| !s.trim().is_empty())
+                .chain(self.laengs.iter().map(|l| &l.schluss))
+            {
+                if !typ.trim().eq_ignore_ascii_case("Doppelhaken")
+                    && !typ.trim().eq_ignore_ascii_case(h.typ())
+                {
+                    return Some(format!("{name} · Schließform „{typ}“ unbekannt oder unpassend zu {}° / {}°. Geometrie ergibt {}.",h.links[0],h.rechts[0],h.typ()));
                 }
             }
         }
@@ -140,6 +160,20 @@ impl Feld {
         if let Some(detail) = &self.laengs {
             let a = detail.bilanz(&self.quelle);
             b.fehler.extend(a.fehler);
+            b.notiz(format!(
+                "Verbund {} · {}",
+                detail.verbund.land, detail.verbund.beleg
+            ));
+            for t in a
+                .stab
+                .iter()
+                .map(|s| &s.nachweis)
+                .chain(a.stoesse.iter().map(|s| &s.nachweis))
+            {
+                if !t.is_empty() {
+                    b.notiz(t.clone())
+                }
+            }
             let mut intervalle = a
                 .abschnitte
                 .iter()
@@ -209,6 +243,7 @@ impl Detail {
             &self.person,
             &self.stahl,
             &self.schluss,
+            &self.verbund,
             &self.staebe,
             &self.stoesse,
             &self.felder,
@@ -228,7 +263,10 @@ impl Detail {
                     .into(),
             );
         }
-        if self.schluss != "Doppelhaken" {
+        if !matches!(
+            self.schluss.as_str(),
+            "Doppelhaken" | "Winkelpaar" | "Hakenpaar" | "Schlaufenpaar" | "Mischschluss"
+        ) {
             fehler.insert("Längsbewehrung · Schließform offen oder nicht unterstützt. Nur geometrisch definierte Doppelhaken.".into());
         }
         if self.bestaetigung != self.hash(q) {
@@ -297,6 +335,9 @@ impl Detail {
                 fehler.insert(format!("{label} · Übergreifung {} < {soll} mm.", b1 - v2));
             }
             out.stoesse.push(Verbindung {
+                anteil_prozent: None,
+                erforderlich_mm: None,
+                nachweis: String::new(),
                 links: s.links.clone(),
                 rechts: s.rechts.clone(),
                 von: v2,
@@ -364,15 +405,10 @@ impl Detail {
                     return (*m, format!("Stoß bei {m}"));
                 }
                 match (mm(&werte[0]), mm(&werte[1])) {
-                    (Some(ist), Some(soll)) if soll > 0 => {
-                        if ist < soll {
-                            fehler.insert(format!("{id} · Verankerung {seite} {ist} < {soll} mm."));
-                        }
-                        (
-                            basis + richtung * ist,
-                            format!("gerade {ist} / Soll {soll} mm"),
-                        )
-                    }
+                    (Some(ist), Some(soll)) if soll > 0 => (
+                        basis + richtung * ist,
+                        format!("gerade {ist} / Soll {soll} mm"),
+                    ),
                     _ => {
                         fehler.insert(format!(
                             "{id} · Verankerung {seite} mit Ist und positivem Soll angeben."
@@ -389,6 +425,12 @@ impl Detail {
                 ));
             }
             out.stab.push(Position {
+                winkel: vec![],
+                grund: 0.,
+                zuschnitt_mm: 0.,
+                gerade_mm: 0.,
+                bogen_mm: 0.,
+                nachweis: String::new(),
                 id: id.clone(),
                 x: *x,
                 y: *y,
@@ -491,11 +533,12 @@ impl Detail {
                 "{id} · kein wirksamer Nachweisabschnitt zugeordnet."
             ));
         }
+        self.rechnen(q, &mut out);
         out
     }
 }
 
-fn zeile(ui: &mut Ui, label: &str, val: &mut String) {
+pub(crate) fn zeile(ui: &mut Ui, label: &str, val: &mut String) {
     ui.horizontal_wrapped(|ui| {
         ui.add_sized([210., 22.], Label::new(label).halign(Align::Min));
         ui.add(
@@ -521,7 +564,7 @@ fn auswahl(ui: &mut Ui, id: (usize, bool), val: &mut String, q: &Quelle) {
 }
 pub fn ui(f: &mut Feld, ui: &mut Ui) {
     let q = &f.quelle;
-    ui.label("Gerade Stäbe · Stationen ab Achsanfang in mm. X, Y und Ø stammen aus der Trägervorgabe. Zuordnung und Bestätigung sind lokal und erteilen keine Freigabe.");
+    ui.label("Stäbe · Stationen ab Achsanfang in mm. X, Y und Ø stammen aus der Trägervorgabe. Zuordnung und Bestätigung sind lokal und erteilen keine Freigabe.");
     if f.laengs.is_none() {
         if ui.button("Längsbewehrung zuordnen").clicked() {
             f.laengs = Some(Detail::neu(q))
@@ -536,8 +579,18 @@ pub fn ui(f: &mut Feld, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label("Bügelschluss");
         ui.selectable_value(&mut l.schluss, String::new(), "Offen");
-        ui.selectable_value(&mut l.schluss, "Doppelhaken".into(), "Doppelhaken");
+        for k in [
+            "Doppelhaken",
+            "Winkelpaar",
+            "Hakenpaar",
+            "Schlaufenpaar",
+            "Mischschluss",
+        ] {
+            ui.selectable_value(&mut l.schluss, k.into(), k);
+        }
     });
+    crate::verbund::eingabe(ui, &mut l.verbund, !l.stoesse.is_empty());
+    ui.label("Bei einem Bogen bezeichnet Anfang bzw. Ende den Tangentenpunkt. Der Bogen und der Endschenkel zählen zusätzlich zur eingegebenen geraden Strecke.");
     ui.label("Je freiem Ende die vorhandene gerade Verankerungsstrecke und die erforderliche Länge eintragen. An Stoßenden beide Felder leer lassen.");
     let keys = q
         .structure
@@ -565,9 +618,27 @@ pub fn ui(f: &mut Feld, ui: &mut Ui) {
             ))
             .id_salt(("stab", id))
             .show(ui, |ui| {
+                let mut lokal = s.lokal.is_some();
+                if ui
+                    .checkbox(
+                        &mut lokal,
+                        "Abweichende Stahlspannung und Verbundfestigkeit",
+                    )
+                    .changed()
+                {
+                    s.lokal = lokal.then(Default::default)
+                }
+                if let Some([sigma, fbd]) = &mut s.lokal {
+                    zeile(ui, "σsd [N/mm²]", sigma);
+                    zeile(ui, "fbd [N/mm²]", fbd);
+                }
                 zeile(ui, "Stabanfang", &mut s.von);
                 zeile(ui, "Stabende", &mut s.bis);
-                for (seite, werte) in [("Anfang", &mut s.links), ("Ende", &mut s.rechts)] {
+                for (i, (seite, werte)) in [("Anfang", &mut s.links), ("Ende", &mut s.rechts)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    crate::verbund::ende(ui, &mut s.winkel[i]);
                     zeile(ui, &format!("{seite} · vorhanden"), &mut werte[0]);
                     zeile(ui, &format!("{seite} · erforderlich"), &mut werte[1]);
                 }
@@ -639,6 +710,14 @@ pub fn ui(f: &mut Feld, ui: &mut Ui) {
         l.bestaetigung = hash
     }
     let a = l.bilanz(q);
+    for n in a
+        .stab
+        .iter()
+        .map(|s| &s.nachweis)
+        .chain(a.stoesse.iter().map(|s| &s.nachweis))
+    {
+        ui.label(n);
+    }
     for e in a.fehler.iter().take(6) {
         ui.colored_label(crate::design::RED, e);
     }
@@ -687,6 +766,30 @@ mod tests {
         let a = &result["longitudinalSchedule"];
         assert_eq!(a["stab"].as_array().unwrap().len(), 5);
         assert_eq!(a["stoesse"][0]["licht"], 26.);
+        assert_eq!(a["stab"][0]["grund"], 210.);
+        assert_eq!(a["stoesse"][0]["anteil_prozent"], 50.);
+        assert!((a["stab"][0]["zuschnitt_mm"].as_f64().unwrap() - 5014.97787).abs() < 0.00001);
+        assert!(a["stoesse"][0]["nachweis"]
+            .as_str()
+            .unwrap()
+            .contains("50.00 %"));
+        let rechnung = f.laengs.as_ref().unwrap().bilanz(&f.quelle);
+        assert!(
+            (rechnung.stab[0].laenge() - (4880. + 35. * std::f64::consts::FRAC_PI_2 + 80.)).abs()
+                < 1e-8
+        );
+        assert!(rechnung.stab[0].winkel[0].schnitt(45).len() >= 2);
+        let mut schlecht = f.clone();
+        let l = schlecht.laengs.as_mut().unwrap();
+        l.verbund.anteil = "49".into();
+        l.staebe.get_mut("L1").unwrap().winkel[0]
+            .as_mut()
+            .unwrap()
+            .richtung = "links".into();
+        let bilanz = l.bilanz(&schlecht.quelle);
+        assert!(bilanz.fehler.iter().any(|s| s.contains("Anteil 50")));
+        assert!(bilanz.fehler.iter().any(|s| s.contains("Deckung")));
+        assert!(schlecht.payload().is_err());
         let seg = a["abschnitte"].as_array().unwrap();
         assert_eq!(seg.len(), 3);
         assert_eq!(seg[1]["bis"], 2500);
@@ -714,7 +817,7 @@ mod tests {
         let mut l = f.laengs.clone().unwrap();
         l.stoesse[0].soll = "601".into();
         l.felder[1].soll = "3,1".into();
-        l.staebe.get_mut("L1").unwrap().links[0] = "200".into();
+        l.staebe.get_mut("L2").unwrap().links[0] = "200".into();
         l.schluss = "unbekannt".into();
         let mut q = f.quelle.clone();
         q.structure.longitudinal_mm[4].1 = 60;

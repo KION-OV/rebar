@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Deserialize)]
 pub(super) struct Eintrag {
-    slot: String,
-    kind: String,
-    token: String,
+    pub(super) slot: String,
+    pub(super) kind: String,
+    pub(super) token: String,
 }
 #[derive(Deserialize)]
 pub(super) struct Niveau {
@@ -243,7 +243,8 @@ impl Plan {
         Some((self.ebenen.get(i)?, self.hoehen.get(i)?))
     }
     pub fn kontext(&self, id: &str) -> bool {
-        self.index(id).is_some()
+        self.koerper.iter().any(|k| k.token.as_deref() == Some(id))
+            || self.index(id).is_some()
             || self.hoehen.iter().any(|e| {
                 [&e.token, &e.platte, &e.belag, &e.dach]
                     .iter()
@@ -254,7 +255,9 @@ impl Plan {
         let t = &f.quelle.plan;
         let (name, storey) = self.niveau(&t.member_id)?;
         let z_mm = t.axis_mm.map(|p| p[2]);
-        let source = if f.quelle.manuell() {
+        let source = if f.lauf.is_some() {
+            "STRUCT-Analyse · Z inkl. Versatz"
+        } else if f.quelle.manuell() {
             if t.ffb_versatz_mm.is_some() {
                 "Manueller FFB-Versatz"
             } else {

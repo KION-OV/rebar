@@ -80,6 +80,27 @@ pub fn blaetter(
             "<path d='M26 55 H{right} L{path} Z' fill='#eef3f6' stroke='#123' stroke-width='.3'/>"
         )
         .unwrap();
+        for (_, d, e) in f.enden() {
+            let pts = e
+                .punkte
+                .iter()
+                .filter(|p| p[0] >= start as f64 && p[0] <= end as f64)
+                .map(|p| {
+                    format!(
+                        "{:.3},{:.3}",
+                        26. + (p[0] - start as f64) / m,
+                        55. + p[2] / m
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            write!(
+                page,
+                "<polyline points='{pts}' fill='none' stroke='#152c40' stroke-width='{}'/>",
+                d as f64 / m
+            )
+            .unwrap();
+        }
         for (id, _, y, d) in &q.structure.longitudinal_mm {
             let (von, bis) = f.grenzen(id);
             if von >= end || bis <= start {
@@ -147,6 +168,7 @@ pub fn blaetter(
     }
     vermassung::tabellen(&mut pages, &achsen);
     crate::laengsliste::seiten(&mut pages, f, span, m);
+    crate::laengsliste::details(&mut pages, f, m)?;
     // Ein maßstäblicher Schnitt je tatsächlich vorkommender Biegeform und Bereich.
     let cols = (366 / (width / n + 75)).clamp(1, 3) as usize;
     let mut cuts = String::new();
@@ -170,10 +192,17 @@ pub fn blaetter(
         let col = count % cols;
         let left = 12. + col as f64 * 366. / cols as f64 + 19.;
         let hooks = form.haken.as_ref().unwrap();
+        let [name_l, name_r] = hooks.namen();
         let [al, rl, ll] = hooks.links;
         let [ar, rr, lr] = hooks.rechts;
         let path = curve.svg();
         write!(cuts,"<g transform='translate({left} 52)'><text x='-14' y='-24' font-size='4.4' font-weight='bold'>S{} · {mark} · Ø {} · {qty} St.</text><text x='-14' y='-18'>Station {x} mm · {}</text><path d='M0 -2 V-10 M0 -7 H{ww} M{ww} -10 V-2 M-2 0 H-10 M-7 0 V{hh} M-10 {hh} H-2' fill='none' stroke='#123' stroke-width='.2'/><text x='{}' y='-9' text-anchor='middle'>{w}</text><text transform='translate(-9 {}) rotate(-90)' text-anchor='middle'>{h}</text><g transform='scale({})'><rect width='{w}' height='{h}' stroke='#123' stroke-width='{}' fill='none'/><path d='{path}' stroke='#006b79' stroke-width='{}' fill='none'/></g>",count+1,form.diameter,html(&area.chars().take(12).collect::<String>()),ww/2.,hh/2.,1./m,0.25*m,form.diameter).unwrap();
+        for (_, d, e) in f.enden() {
+            let pts = e.schnitt(x);
+            if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
+                write!(cuts,"<path d='M{} {} L{} {}' stroke='#123' stroke-linecap='round' stroke-width='{}'/>",a[0]/m,a[1]/m,b[0]/m,b[1]/m,d as f64/m).unwrap();
+            }
+        }
         for (id, a, b, d) in &q.structure.longitudinal_mm {
             if !f.vorhanden(id, x) {
                 continue;
@@ -225,7 +254,7 @@ pub fn blaetter(
         }
         let d = form.diameter;
         if hh > 115. {
-            write!(cuts,"<text x='-14' y='164'>Ø {d} · R {} · Haken L {al}° +{ll} / R {ar}° +{lr}</text><text x='-14' y='171'>Einzellänge {:.2} mm · Details siehe Biegeliste</text></g>",form.radius.unwrap(),curve.laenge()).unwrap();
+            write!(cuts,"<text x='-14' y='164'>Ø {d} · R {} · Schluss {} · {name_l} {al}° +{ll} / {name_r} {ar}° +{lr}</text><text x='-14' y='171'>Einzellänge {:.2} mm · Details siehe Biegeliste</text></g>",form.radius.unwrap(),hooks.lage(),curve.laenge()).unwrap();
             count += 1;
             if count % cols == 0 {
                 pages.push(std::mem::take(&mut cuts))
@@ -234,9 +263,9 @@ pub fn blaetter(
         }
         let rolle = 2 * form.radius.unwrap() - d;
         let stahl = kurz(&form.steel, 16);
-        let lage = if hooks.unten { "unten" } else { "oben" };
+        let lage = format!("{} {}", hooks.typ(), hooks.lage());
         write!(cuts,"<path d='M-14 118 h80' stroke='#9aa9b1' stroke-width='.25'/><text x='-14' y='125' font-weight='bold'>{stahl} · Ø {d}</text><text x='-14' y='131'>Deckung L/R {cl}/{cr} · O/U {co}/{cu}</text><text x='-14' y='137'>Schluss {lage} · Bogenabstand {}</text><text x='-14' y='143'>Dorn Ø {rolle} · Haken Ø {} / {}</text><text x='-14' y='149'>Außen {} × {}</text>",hooks.abstand,2*rl-d,2*rr-d,r[2]-r[0]+d as f32,r[3]-r[1]+d as f32).unwrap();
-        write!(cuts,"<text x='-14' y='155'>Achse {} × {} · R {}</text><text x='-14' y='161'>L {al}° R{rl} +{ll} · R {ar}° R{rr} +{lr}</text><text x='-14' y='167'>Bogen {:.2} · Gerade {:.2}</text><text x='-14' y='173'>Einzellänge {:.2} mm</text></g>",r[2]-r[0],r[3]-r[1],form.radius.unwrap(),curve.bogen_mm,curve.gerade_mm,curve.laenge()).unwrap();
+        write!(cuts,"<text x='-14' y='155'>Achse {} × {} · R {}</text><text x='-14' y='161'>{name_l} {al}° R{rl} +{ll} · {name_r} {ar}° R{rr} +{lr}</text><text x='-14' y='167'>Bogen {:.2} · Gerade {:.2}</text><text x='-14' y='173'>Einzellänge {:.2} mm</text></g>",r[2]-r[0],r[3]-r[1],form.radius.unwrap(),curve.bogen_mm,curve.gerade_mm,curve.laenge()).unwrap();
         count += 1;
         if count % cols == 0 {
             pages.push(std::mem::take(&mut cuts))
@@ -284,7 +313,9 @@ pub fn blaetter(
     let gesamt = pages.len();
     for (i, content) in pages.iter().enumerate() {
         let blatt = i + 1;
-        let skala = if content.contains("Verlegeanweisung · Bügel ab") {
+        let skala = if content.contains("Verlegeanweisung · Bügel ab")
+            || content.contains("Verbund und Stoßanteile")
+        {
             "Tabelle".to_owned()
         } else {
             format!("M 1:{n}")
