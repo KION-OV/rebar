@@ -104,6 +104,10 @@ pub struct Quelle {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Feld {
     #[serde(default)]
+    pub wahl: crate::schnittkraft::Wahl,
+    #[serde(default)]
+    pub aussparungen: String,
+    #[serde(default)]
     pub einbau: crate::kollision::Einbau,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lauf: Option<crate::rechenlauf::Lauf>,
@@ -134,6 +138,8 @@ impl Fach {
     pub fn neu(q: Quelle) -> Self {
         Self {
             feld: Some(Feld {
+                wahl: Default::default(),
+                aussparungen: String::new(),
                 einbau: Default::default(),
                 lauf: None,
                 kontext: String::new(),
@@ -850,6 +856,9 @@ impl Feld {
         )
     }
     pub fn payload(&self) -> Ergebnis<serde_json::Value> {
+        if let Some(l) = &self.lauf {
+            l.validieren()?;
+        }
         use serde_json::json;
         let q = &self.quelle;
         let r = &q.request;
@@ -864,6 +873,10 @@ impl Feld {
         }
         if let Some(msg) = self.schlussfehler(v, &z) {
             return Err(msg);
+        }
+        let geo = self.deckung(v, &z);
+        if let Some(e) = geo.fehler.first() {
+            return Err(e.clone());
         }
         let detail = self.laengs.as_ref().map(|l| l.bilanz(q));
         if let Some(e) = detail.as_ref().and_then(|d| d.fehler.first()) {
@@ -911,7 +924,7 @@ impl Feld {
             let mut ids = vec![];
             for &x in &layout.achsen {
                 let id = self.id(x, lager);
-                let [a, b] = q.plan.axis_mm;
+                let [a, b] = self.welt();
                 let norm = ((b[0] - a[0]) as f64)
                     .hypot((b[1] - a[1]) as f64)
                     .hypot((b[2] - a[2]) as f64);
@@ -923,7 +936,7 @@ impl Feld {
             rows.push(json!({"axisCurveMm":form.kurve(layout.rechteck).ok(),"mark":mark,"area":name,"zone":if lager{"support"}else{"field"},"shapeHash":shape,"barIds":ids,"count":layout.achsen.len(),"sectionAxisMm":layout.rechteck,"form":form,"status":"review","cutLength":form.laenge(&layout),"lengthUnit":"mm"}))
         }
         Ok(
-            json!({"analysisReference":self.lauf,"geometryReview":self.kontext,"longitudinalInput":self.laengs,"longitudinalSchedule":detail,"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
+            json!({"worldAxisMm":self.welt(),"sectionSelection":self.wahl,"sectionReview":self.krafttext(v),"coverReview":geo,"localOpenings":self.aussparungen,"analysisReference":self.lauf,"geometryReview":self.kontext,"longitudinalInput":self.laengs,"longitudinalSchedule":detail,"fixtureOnly":q.fixture_only,"plan":q.plan,"structure":s,"origin":r.source,"bars":bars,"schedule":rows,"distribution":v,"previous":s.initial,"reviewRequired":true,"fabricationReady":false,"contextOnly":r.focus.iter().filter(|x|*x!=&q.plan.member_id).collect::<Vec<_>>()}),
         )
     }
 }

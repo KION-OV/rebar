@@ -80,6 +80,13 @@ pub fn blaetter(
             "<path d='M26 55 H{right} L{path} Z' fill='#eef3f6' stroke='#123' stroke-width='.3'/>"
         )
         .unwrap();
+        for (id, [a, b, _, _, o, u, _]) in f.oeffnungen() {
+            let x = a.max(start as f64);
+            let y = b.min(end as f64);
+            if x < y {
+                write!(page,"<rect x='{}' y='{}' width='{}' height='{}' fill='none' stroke='#9d3315' stroke-width='.4' stroke-dasharray='2 1'/><text x='{}' y='{}'>{}</text>",26.+(x-start as f64)/m,55.+o/m,(y-x)/m,(u-o)/m,26.+(x-start as f64)/m,54.+o/m,kurz(&id,16)).unwrap();
+            }
+        }
         for (_, d, e) in f.enden() {
             let pts = e
                 .punkte
@@ -197,6 +204,11 @@ pub fn blaetter(
         let [ar, rr, lr] = hooks.rechts;
         let path = curve.svg();
         write!(cuts,"<g transform='translate({left} 52)'><text x='-14' y='-24' font-size='4.4' font-weight='bold'>S{} · {mark} · Ø {} · {qty} St.</text><text x='-14' y='-18'>Station {x} mm · {}</text><path d='M0 -2 V-10 M0 -7 H{ww} M{ww} -10 V-2 M-2 0 H-10 M-7 0 V{hh} M-10 {hh} H-2' fill='none' stroke='#123' stroke-width='.2'/><text x='{}' y='-9' text-anchor='middle'>{w}</text><text transform='translate(-9 {}) rotate(-90)' text-anchor='middle'>{h}</text><g transform='scale({})'><rect width='{w}' height='{h}' stroke='#123' stroke-width='{}' fill='none'/><path d='{path}' stroke='#006b79' stroke-width='{}' fill='none'/></g>",count+1,form.diameter,html(&area.chars().take(12).collect::<String>()),ww/2.,hh/2.,1./m,0.25*m,form.diameter).unwrap();
+        for (_, [a, b, l, re, o, u, _]) in f.oeffnungen() {
+            if a <= x as f64 && b >= x as f64 {
+                write!(cuts,"<rect x='{}' y='{}' width='{}' height='{}' fill='none' stroke='#9d3315' stroke-width='.4'/>",l/m,o/m,(re-l)/m,(u-o)/m).unwrap();
+            }
+        }
         for (_, d, e) in f.enden() {
             let pts = e.schnitt(x);
             if let (Some(a), Some(b)) = (pts.first(), pts.last()) {

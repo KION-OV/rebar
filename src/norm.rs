@@ -239,6 +239,13 @@ impl Blatt {
         if !f.kontext.is_empty() {
             b.notiz(format!("Manueller Geometrieabgleich · {}", f.kontext));
         }
+        for text in f.krafttext(v) {
+            b.notiz(text)
+        }
+        let geo = f.deckung(v, z);
+        b.fehler.extend(geo.fehler);
+        b.offen.extend(geo.offen);
+        b.vergleich.extend(geo.werte);
         f.laengspruefung(&mut b);
         if f.laengs
             .as_ref()

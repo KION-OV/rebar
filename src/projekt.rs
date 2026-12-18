@@ -43,6 +43,8 @@ impl Fach {
 #[serde(deny_unknown_fields)]
 pub struct Formular {
     #[serde(default)]
+    pub aussparungen: String,
+    #[serde(default)]
     pub lauf: Option<crate::rechenlauf::Lauf>,
     #[serde(default)]
     pub kontext: String,
@@ -116,6 +118,7 @@ impl Formular {
         let v = &f.entwurf;
         let [a, b] = t.axis_mm;
         Self {
+            aussparungen: f.aussparungen.clone(),
             lauf: f.lauf.clone(),
             kontext: f.kontext.clone(),
             datei: String::new(),
@@ -323,6 +326,8 @@ impl Formular {
             l.abgleich(p, &q)?;
         }
         let f = Feld {
+            wahl: Default::default(),
+            aussparungen: self.aussparungen.clone(),
             einbau: Default::default(),
             lauf: self.lauf.clone(),
             kontext: self.kontext.clone(),
@@ -411,7 +416,9 @@ impl Formular {
         ui.label(txt("Variable Querschnitte · je Zeile Achsmaß, Breite, Höhe in mm. Dazwischen linear, danach konstant."));
         ui.add(TextEdit::multiline(&mut self.profile).desired_rows(2));
         ui.label(txt("Deckung links, rechts, oben, unten, Anfang, Ende"));
-        row(ui, "Deckung außen", &mut self.deckung);
+        row(ui, "Deckung L R O U A B [mm]", &mut self.deckung);
+        ui.label("Rechteckige Aussparungen je Zeile · ID, Station von bis, X links rechts, Y oben unten, Mindestdeckung [mm]. Leer bei keiner lokalen Aussparung.");
+        ui.add(TextEdit::multiline(&mut self.aussparungen).desired_rows(2));
         band(
             ui,
             "Längsstäbe · Stationen anschließend unter Längsbewehrung",

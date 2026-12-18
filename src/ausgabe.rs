@@ -219,18 +219,21 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
         let profil = s.blatt.profil(f);
         if !csv {
             if let Some(l) = &f.lauf {
-                write!(out,"<h3>STRUCT · Analysebezug</h3><p>{} · SHA-256 {}</p><table><tr><th>Fall</th><th>Element</th><th>A · N Vy Vz Mt My Mz [kN, kNm]</th><th>B · N Vy Vz Mt My Mz [kN, kNm]</th></tr>",html(&l.text()),html(&l.dateihash)).unwrap();
+                write!(out,"<h3>STRUCT · Analysebezug</h3><p>{} · SHA-256 {}</p><table><tr><th>Fall</th><th>Element</th><th>Ende</th><th>N [kN]</th><th>Vy [kN]</th><th>Vz [kN]</th><th>Mt [kNm]</th><th>My [kNm]</th><th>Mz [kNm]</th></tr>",html(&l.text()),html(&l.dateihash)).unwrap();
                 for (fall, werte) in &l.faelle {
                     for (i, werte) in werte {
-                        write!(
-                            out,
-                            "<tr><td>{}</td><td>{}</td><td>{:?}</td><td>{:?}</td></tr>",
-                            html(fall),
-                            i,
-                            &werte[..6],
-                            &werte[6..]
-                        )
-                        .unwrap();
+                        for (ende, w) in ["A", "B"].into_iter().zip(werte.chunks_exact(6)) {
+                            write!(
+                                out,
+                                "<tr><td>{}</td><td>{i}</td><td>{ende}</td>",
+                                html(fall)
+                            )
+                            .unwrap();
+                            for &x in w {
+                                write!(out,"<td style='text-align:right;font-variant-numeric:tabular-nums'>{}</td>",html(&crate::schnittkraft::dez(x))).unwrap();
+                            }
+                            out.push_str("</tr>");
+                        }
                     }
                 }
                 out += "</table>";
@@ -284,7 +287,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
             if let Some(l) = &lage {
                 write!(out, "<p>{}</p>", html(&l.text())).unwrap();
             }
-            write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {:?} · Deckung {:?}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],t.axis_mm,t.cover_mm,v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,zeichnung).unwrap();
+            write!(out,"<h2>{} · {}</h2><strong>{status} · keine Fertigungsanweisung</strong><p>Vorgabe {} · {} · Objektversion {} · {} × {} · Achse {} · Deckung L/R/O/U/A/B {}</p><p>Feld {}–{} · {} {} · {} Abstände · Fixierungen {:?}</p>{}<h3>Biegeformen</h3><table><tr><th>Marke</th><th>Zone</th><th>Stück</th><th>Stahl / Ø</th><th>Achsenmaß / R</th><th>Haken / Zugabe / Verankerung</th><th>Einzeln / gesamt</th></tr>",html(&t.member_id),html(&b.mark),html(&b.design_revision),html(b.release.as_deref().unwrap_or("Freigabe offen")),html(&t.object_version),t.section_mm[0],t.section_mm[1],crate::schnittkraft::achse(f.welt()),t.cover_mm.map(|v|v.to_string()).join(" / "),v.start,v.end,if v.maximum{"höchstens"}else{"exakt"},html(&v.spacing),z.stellen.range(v.start..=v.end).count()-1,v.locks,zeichnung).unwrap();
         }
         let mut positions = String::new();
         let mut muster = Vec::new();

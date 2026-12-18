@@ -355,8 +355,9 @@ impl Ansicht {
                 q.laenge()
             ));
             ui.label(format!(
-                "Lokale Achse {:?} mm · Deckung links, rechts, oben, unten, Anfang, Ende {:?} mm",
-                t.axis_mm, t.cover_mm
+                "Lokale Achse {} mm · Deckung links, rechts, oben, unten, Anfang, Ende {} mm",
+                crate::schnittkraft::achse(f.welt()),
+                t.cover_mm.map(|v| v.to_string()).join(" / ")
             ));
             if !q.manuell() {
                 ui.label(format!(
@@ -592,11 +593,20 @@ impl Ansicht {
             self.winkel = (self.winkel + resp.drag_delta().x / 200.).clamp(-1., 1.)
         }
         let len = q.laenge() as f32;
-        let [a, b] = q.plan.axis_mm;
+        let [a, b] = f.welt();
         let sin = ((b[2] - a[2]) as f32 / len).clamp(-1., 1.);
         let cos = (1. - sin * sin).sqrt();
         let yaw = 0.46 + self.winkel * 0.93;
+        let basis = f.lauf.as_ref().map(|l| l.basis());
         let proj = |s: f32, x: f32, y: f32| {
+            if let Some([ex, ey, ez]) = basis {
+                let [u, v, w]: [f32; 3] =
+                    std::array::from_fn(|i| ex[i] as f32 * s - ey[i] as f32 * x - ez[i] as f32 * y);
+                return vec2(
+                    u * yaw.cos() + v * yaw.sin(),
+                    -w * 0.94 - (u * yaw.sin() - v * yaw.cos()) * 0.342,
+                );
+            }
             let along = s * cos + y * sin;
             let depth = along * yaw.sin() + x * yaw.cos();
             vec2(
@@ -655,6 +665,31 @@ impl Ansicht {
         for a in if schnitt { vec![selected] } else { stations } {
             let [u, v] = q.schnitt(a).map(|n| n as f32);
             draw(a, [0., 0., u, v], 0., EDGE, 1.)
+        }
+        for (id, [a, b, l, re, o, u, _]) in f.oeffnungen() {
+            if schnitt && ((selected as f64) < a || selected as f64 > b) {
+                continue;
+            }
+            let ecken = |s: f64| {
+                [[l, o], [re, o], [re, u], [l, u]]
+                    .map(|[x, y]| at(s.round() as i32, x as f32, y as f32))
+            };
+            let links = ecken(a);
+            let rechts = ecken(b);
+            p.add(Shape::closed_line(
+                links.to_vec(),
+                Stroke::new(1.5_f32, RED),
+            ));
+            if !schnitt {
+                p.add(Shape::closed_line(
+                    rechts.to_vec(),
+                    Stroke::new(1.5_f32, RED),
+                ));
+                for i in 0..4 {
+                    p.line_segment([links[i], rechts[i]], Stroke::new(1_f32, RED));
+                }
+            }
+            p.text(links[0], Align2::LEFT_BOTTOM, id, sem(11.), RED);
         }
         if !schnitt {
             for (id, von, bis) in &q.plan.exclusions_mm {

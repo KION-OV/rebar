@@ -9,6 +9,14 @@ type R<T> = Result<T, String>;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Lauf {
+    #[serde(
+        default,
+        rename = "sectionForces",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub schnitte: Option<crate::schnittkraft::Daten>,
+    #[serde(default)]
+    pub bereiche: BTreeMap<usize, [f64; 2]>,
     pub projekt: String,
     pub modell: String,
     pub revision: String,
@@ -176,7 +184,13 @@ impl Lauf {
                 return Err("Doppelter Lastfall.".into());
             }
         }
-        let l = Self {
+        let mut l = Self {
+            schnitte: m
+                .get("sectionForces")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|e| format!("Schnittdaten ungültig · {e}"))?,
+            bereiche: Default::default(),
             analyse: analyse.into(),
             projekt: b.projekt_id.clone(),
             modell: modell.into(),
@@ -192,6 +206,19 @@ impl Lauf {
             faelle,
         };
         l.pruefen(p, id)?;
+        if let Some(v) = m.get("localAxesXYZ") {
+            let xyz: [[f64; 3]; 3] =
+                serde_json::from_value(v.clone()).map_err(|_| "Lokale STRUCT-Achsen fehlen.")?;
+            if xyz
+                .into_iter()
+                .flatten()
+                .zip(l.basis().into_iter().flatten())
+                .any(|(a, b)| (a - b).abs() > 1e-8)
+            {
+                return Err("Lokale STRUCT-Achsen stimmen nicht überein.".into());
+            }
+        }
+        l.netz(r, &idx)?;
         Ok(l)
     }
     fn pruefen(&self, p: &Plan, id: &str) -> R<()> {
@@ -234,6 +261,7 @@ impl Lauf {
     }
     pub fn abgleich(&self, p: &Plan, q: &Quelle) -> R<()> {
         self.pruefen(p, &q.plan.member_id)?;
+        self.validieren()?;
         if q.plan.ffb_versatz_mm.is_some()
             || self.schnitt != q.plan.section_mm
             || !q.plan.sections_mm.is_empty()
@@ -244,7 +272,7 @@ impl Lauf {
         Ok(())
     }
     pub fn text(&self) -> String {
-        format!("STRUCT · {} · {} · {} · {} · {} Lastfälle · Versatz XYZ {:?} mm · {} · keine Bemessungsfreigabe",self.modell,self.id,self.run,self.analyse,self.faelle.len(),self.versatz,if self.geprueft{"Analyse geprüft"}else{"Analyse ungeprüft"})
+        format!("STRUCT · {} · {} · {} · {} · {} Lastfälle · Versatz XYZ {} mm · {} · keine Bemessungsfreigabe",self.modell,self.id,self.run,self.analyse,self.faelle.len(),crate::schnittkraft::punkt(self.versatz),if self.geprueft{"Analyse geprüft"}else{"Analyse ungeprüft"})
     }
 }
 impl Formular {
@@ -269,15 +297,15 @@ impl Formular {
  }
  ui.label(&self.meldung);
  if let Some(l)=&self.vorschau{
- ui.label(l.text());ui.label(format!("Achse {:?} · b/h {:?} mm · X/Y bleiben auf PLAN. Ein horizontaler Versatz betrifft nur das Analysemodell.",l.achse,l.schnitt));
- if ui.button("Zuordnen und absolute Z sowie b/h übernehmen").clicked(){
+ ui.label(l.text());ui.label(format!("Achse {} · b/h {} × {} mm · Die PLAN-Linie bleibt als Bezug erhalten. Für die Verlegung gilt die STRUCT-Achse mit XYZ-Versatz.",crate::schnittkraft::achse(l.achse),l.schnitt[0],l.schnitt[1]));
+ if ui.button("Zuordnen und XYZ-Versatz sowie b/h übernehmen").clicked(){
  self.relativ=false;self.hoehe=format!("{} {}",l.achse[0][2]+l.versatz[2],l.achse[1][2]+l.versatz[2]);
  self.schnitt=format!("{} {}",l.schnitt[0],l.schnitt[1]);self.lauf=Some(l.clone());
  }
  }
  if let Some(l)=&self.lauf{
  ui.label(l.text());
- for (k,v) in &l.faelle{ui.collapsing(format!("{k} · lokale Endkräfte A/B · kN, kNm"),|ui|{for (i,x) in v{ui.label(format!("Element {i} · N Vy Vz Mt My Mz · {:?} / {:?}",&x[..6],&x[6..]));}});}
+ for (k,v) in &l.faelle{ui.collapsing(format!("{k} · lokale Endkräfte A/B · kN, kNm"),|ui|{for (i,x) in v{for (ende,w) in ["A","B"].into_iter().zip(x.chunks_exact(6)){ui.label(format!("Element {i} · {ende} · {}",crate::schnittkraft::vektor(w)));}}});}
  if ui.button("Zuordnung lösen · Eingaben behalten").clicked(){self.lauf=None}
  }
  });
@@ -309,6 +337,21 @@ mod tests {
         let r = json!({"fixtureOnly":false,"source":b,"reviewed":true,"designApproved":false,"units":{"forces":"kN","moments":"kNm","axes":"XYZ","endForces":"A/B local N Vy Vz Mt My Mz"},"run":run,"cases":["G"],"results":[{"enden":[[1,2,3,4,5,6,7,8,9,10,11,12]]}],"bars":[[0,1,1,1,"T"]],"objectResults":[{"objectId":"T","role":"Tragend","sourceRevision":b.revision,"barIndices":[0],"run":run,"designApproved":false}],"memberResults":[{"memberId":"T","projectId":b.projekt_id,"modelId":"M","snapshotHash":snap,"revisionId":b.revision,"axisM":[[0,0,2.4],[6,0,2.4]],"offsetM":[0,0,0.12],"sectionM":[0.3,0.55],"elementIndices":[0],"run":run,"designApproved":false}]});
         let read = |v: &Value| Lauf::lesen(&serde_json::to_vec(v).unwrap(), &p, "T", "M");
         let l = read(&r).unwrap();
+        let mut m = r.clone();
+        m["pointsM"] = json!([[0.01, -0.02, 2.52], [6.01, -0.02, 2.52]]);
+        m["memberResults"][0]["offsetM"] = json!([0.01, -0.02, 0.12]);
+        m["results"][0]["enden"] = json!([[0, 0, 6, 0, 0, 0, 0, 0, 6, 0, 0, 0]]);
+        m["memberResults"][0]["sectionForces"] = json!({"schema":"kionov.member-sections/1","convention":"positive-x-face","cases":[{"case":"G","samples":[{"xM":0,"elementIndex":0,"side":"right","values":[0,0,-6,0,0,0]},{"xM":3,"elementIndex":0,"side":"inside","values":[0,0,0,0,-9,0]},{"xM":6,"elementIndex":0,"side":"left","values":[0,0,6,0,0,0]}]}]});
+        assert_eq!(read(&m).unwrap().welt()[0], [10, -20, 2520]);
+        for j in 0..6 {
+            let mut falsch = m.clone();
+            falsch["memberResults"][0]["sectionForces"]["cases"][0]["samples"][1]["values"][j] =
+                json!(1.);
+            assert!(read(&falsch).is_err());
+        }
+        m["memberResults"][0]["sectionForces"]["cases"][0]["samples"][2]["values"][4] = json!(1.);
+        m["results"][0]["enden"][0][10] = json!(1.);
+        assert!(read(&m).is_err());
         let mut form = Formular::von(&crate::fach::Fach::beispiel().feld.unwrap());
         form.id = "T".into();
         form.anfang = "0 0".into();

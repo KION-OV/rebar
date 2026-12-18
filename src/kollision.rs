@@ -52,7 +52,7 @@ struct Basis {
 }
 impl Basis {
     fn neu(f: &Feld) -> R<Self> {
-        let [a, b] = f.quelle.plan.axis_mm.map(|p| p.map(f64::from));
+        let [a, b] = f.welt().map(|p| p.map(f64::from));
         let ab = sub(b, a);
         let s = mul(ab, 1. / norm(ab));
         let rechts = [s[1], -s[0], 0.];
@@ -61,6 +61,12 @@ impl Basis {
         }
         let x = mul(rechts, 1. / norm(rechts));
         let y = cross(s, x);
+        let (x, y) = if let Some(l) = &f.lauf {
+            let [_, links, oben] = l.basis();
+            (mul(links, -1.), mul(oben, -1.))
+        } else {
+            (x, y)
+        };
         let u = zahl(&f.einbau.x).ok_or("X der PLAN-Achse im Schnitt fehlt.")?;
         let v = zahl(&f.einbau.y).ok_or("Y der PLAN-Achse im Schnitt fehlt.")?;
         Ok(Self { a, s, x, y, u, v })
@@ -752,5 +758,185 @@ mod tests {
         let t = vergleich(&s, &ziel, false, 8.).unwrap();
         assert!(t.sperre);
         assert!((t.von - 193.).abs() < 0.001 && (t.bis - 207.).abs() < 0.001);
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct Deckung {
+    pub werte: Vec<String>,
+    pub offen: Vec<String>,
+    pub fehler: Vec<String>,
+}
+fn loch(text: &str, grenze: P) -> R<Vec<(Ziel, f64)>> {
+    let basis = Basis {
+        a: [0.; 3],
+        s: [1., 0., 0.],
+        x: [0., 1., 0.],
+        y: [0., 0., 1.],
+        u: 0.,
+        v: 0.,
+    };
+    let mut ids = BTreeSet::new();
+    let mut out = vec![];
+    for row in text.lines().filter(|s| !s.trim().is_empty()) {
+        let mut t = row.split_whitespace();
+        let id = t.next().unwrap();
+        let v = t
+            .map(|s| zahl(s).ok_or("Ungültiges Maß der Aussparung."))
+            .collect::<Result<Vec<_>, _>>()?;
+        if v.len() != 7
+            || !ids.insert(id)
+            || v[6] <= 0.
+            || (0..3).any(|i| v[2 * i] < 0. || v[2 * i] >= v[2 * i + 1] || v[2 * i + 1] > grenze[i])
+        {
+            return Err(format!("Aussparung {id} · eindeutige ID, sechs aufsteigende Bereichsgrenzen im Träger und positive Deckung erforderlich."));
+        }
+        let mut ecken = vec![];
+        for &x in &v[..2] {
+            for &y in &v[2..4] {
+                for &z in &v[4..6] {
+                    ecken.push([x, y, z]);
+                }
+            }
+        }
+        out.push((
+            Ziel {
+                key: id.into(),
+                name: format!("Aussparung {id}"),
+                loch: true,
+                zellen: vec![Zelle::neu(&basis, ecken, 0.)?],
+            },
+            v[6],
+        ));
+    }
+    Ok(out)
+}
+impl Feld {
+    pub fn oeffnungen(&self) -> Vec<(String, [f64; 7])> {
+        self.aussparungen
+            .lines()
+            .filter_map(|line| {
+                let mut w = line.split_whitespace();
+                Some((
+                    w.next()?.into(),
+                    w.map(zahl).collect::<Option<Vec<_>>>()?.try_into().ok()?,
+                ))
+            })
+            .collect()
+    }
+    pub fn deckung(&self, v: &Vorgabe, z: &Layout) -> Deckung {
+        let mut b = Deckung::default();
+        let t = &self.quelle.plan;
+        if !t.sections_mm.is_empty() {
+            let msg = "Vollständige Einbettungsprüfung nur bei konstantem Rechteckquerschnitt."
+                .to_string();
+            if !self.aussparungen.trim().is_empty() || self.lauf.is_some() {
+                b.fehler.push(msg)
+            } else {
+                b.offen.push(msg)
+            }
+            return b;
+        }
+        let [a, e] = self.welt().map(|p| p.map(f64::from));
+        let len = norm(sub(e, a));
+        let [w, h] = t.section_mm.map(f64::from);
+        let loecher = match loch(&self.aussparungen, [len, w, h]) {
+            Ok(l) => l,
+            Err(e) => {
+                b.fehler.push(e);
+                return b;
+            }
+        };
+        for (id, [a, e, x, y, o, u, min]) in self.oeffnungen() {
+            b.werte.push(format!(
+                "Aussparung {id} · {a}–{e} mm · X {x}–{y} · Y {o}–{u} · Soll {min} mm"
+            ))
+        }
+        let mut fehlt = vec![];
+        let staebe = match staebe(self, v, z, &mut fehlt) {
+            Ok(s) => s,
+            Err(e) => {
+                b.fehler.push(e);
+                return b;
+            }
+        };
+        if self.lauf.is_some() || !loecher.is_empty() {
+            if t.cover_mm.contains(&0) {
+                b.fehler.push(
+                    "Einbettung · positive Projektdeckung an allen sechs Flächen angeben.".into(),
+                )
+            }
+            if self.laengs.is_none() {
+                b.fehler
+                    .push("Einbettung · tatsächliche Längsstabenden fehlen.".into())
+            }
+            if let Some(e) = self.schlussfehler(v, z) {
+                b.fehler.push(e)
+            }
+        } else if self.laengs.is_none() {
+            b.offen
+                .push("Einbettung nur für geometrisch definierte Bügel geprüft.".into())
+        }
+        if self.lauf.is_some() || !loecher.is_empty() {
+            b.fehler.extend(fehlt)
+        } else {
+            b.offen.extend(fehlt)
+        }
+        let mut kritisch = [const { (f64::INFINITY, String::new(), 0.) }; 6];
+        let mut nah: BTreeMap<String, Treffer> = BTreeMap::new();
+        for s in &staebe {
+            // Gerade Längsstäbe haben ebene Stirnflächen. Für gekrümmte Enden wird die Rohrhülle benutzt.
+            let axial = if s.fehler == 0. { 0. } else { s.r };
+            for &[x, y, z] in &s.weg {
+                for (i, d) in [
+                    y - s.r,
+                    w - y - s.r,
+                    z - s.r,
+                    h - z - s.r,
+                    x - axial,
+                    len - x - axial,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if d < kritisch[i].0 {
+                        kritisch[i] = (d, s.id.clone(), x)
+                    }
+                }
+            }
+            for (ziel, min) in &loecher {
+                if let Some(hit) = vergleich(s, ziel, false, *min) {
+                    if hit.sperre {
+                        b.fehler.push(format!("{} · Soll {min} mm", hit.text()))
+                    }
+                    if nah.get(&ziel.key).is_none_or(|a| a.licht_mm > hit.licht_mm) {
+                        nah.insert(ziel.key.clone(), hit);
+                    }
+                }
+            }
+        }
+        for (i, (ist, id, x)) in kritisch.into_iter().enumerate() {
+            if !ist.is_finite() {
+                continue;
+            }
+            let name = ["links", "rechts", "oben", "unten", "Anfang", "Ende"][i];
+            let soll = t.cover_mm[i];
+            let text = format!(
+                "Deckung {name} · {id} bei {} mm · Ist {} / Soll {soll} mm",
+                crate::schnittkraft::dez(x),
+                crate::schnittkraft::dez(ist)
+            );
+            if ist + 1e-6 < soll as f64 {
+                b.fehler.push(text)
+            } else {
+                b.werte.push(text)
+            }
+        }
+        for (ziel, min) in &loecher {
+            if let Some(hit) = nah.get(&ziel.key) {
+                b.werte.push(format!("{} · Soll {min} mm", hit.text()))
+            }
+        }
+        b
     }
 }

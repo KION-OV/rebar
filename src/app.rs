@@ -1600,6 +1600,9 @@ impl App {
                 }
             }
             // Unvollständige Stabzuordnungen bleiben lokal korrigierbar.
+            if neu.lauf == old.lauf && neu.entwurf == old.entwurf {
+                neu.wahl = old.wahl.clone();
+            }
             neu.einbau = old.einbau.clone();
             neu.laengs = old.laengs.clone();
             if neu.lauf != old.lauf {
@@ -1653,6 +1656,9 @@ impl App {
             });
         }
         if self.stand.fach.formular.is_none() && self.stand.fach.feld.is_some() {
+            let alt = self.stand.clone();
+            crate::schnittkraft::ui(ui, self.stand.fach.feld.as_mut().unwrap());
+            self.merke(alt, "Schnittgrößenauswahl");
             ui.collapsing(
                 "Längsbewehrung · Bemessung, Verankerung und Stöße",
                 |ui| {

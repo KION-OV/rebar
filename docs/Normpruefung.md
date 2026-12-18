@@ -1,6 +1,6 @@
 # Bewehrungspläne für Träger in Deutschland und Österreich
 
-Recherche und Funktionsstand vom 17. Dezember 2026. REBAR erstellt Prüfentwürfe für vorgegebene Balkenbügel. Die Planung der Längsstäbe ist nur mit den im Querschnitt vorgegebenen Koordinaten und Durchmessern erfasst.
+Stand vom 18. Dezember 2026. REBAR erstellt Prüfentwürfe für vorgegebene Balkenbügel und Längsbewehrung mit zugeordneten Abschnitten, Stabenden und Verankerungen.
 
 ## Welche Ausgabe gilt?
 
@@ -17,7 +17,7 @@ Der Ländervergleich ist standardmäßig aus. Unter **Planblatt** Land, Bundesla
 5. Die Stahlliste summiert alle Bügel einer Marke je Bauteil. Die Mengenliste gruppiert nach Sorte und Durchmesser. Die Masse erfordert eine explizite Längenmasse in kg/m je Durchmesser. Gesamtlängen entstehen durch Addition vor der Rundung. Pauschale Zugaben sind nur Rechenwerte. Für maßstäbliche Blätter sind die tatsächlichen Haken erforderlich. Fertigungstoleranzen, Rückfederung und betriebsspezifische Zuschnittregeln sind separat zu prüfen.
 6. Im Browser A3 quer mit 100 Prozent ohne Anpassung, Kopf- oder Fußzeilen drucken. Das Kontrollmaß muss auf Papier 100 mm lang sein. Nur die ausdrücklich maßstäblichen Ansichten dürfen zum Maßvergleich dienen.
 
-Die Grundlagen der Darstellung sind [DIN EN ISO 3766:2004-05](https://www.dinmedia.de/de/norm/din-en-iso-3766/66056354), [ÖNORM EN ISO 3766:2004-11-01](https://www.austrian-standards.at/de/shop/onorm-en-iso-3766-2004-11-01~p1450157) und die ergänzende [ÖNORM A 6220:2011-12-01](https://www.austrian-standards.at/de/shop/onorm-a-6220-2011-12-01~p1908545). Die Kataloge belegen deren Gegenstand. Als Gestaltungshilfe dienen die [österreichische Richtlinie Bewehrungszeichnungen von 2001](https://www.bautechnik.pro/Shop/artikelshow?IDArtikel=2a2b52c5-a8fc-4f51-894e-2d826bdb1092&ffg=true), Abschnitte 3 und 4, und die unten genannte deutsche Planinhaltsliste. A3, Schriftfeld, S-Kennzeichnung und Strichfarben sind Darstellungsentscheidungen von REBAR. Eine vollständige Übereinstimmung mit den kostenpflichtigen Zeichnungsnormen ist nicht nachgewiesen.
+Die Grundlagen der Darstellung sind [DIN EN ISO 3766:2004-05](https://www.dinmedia.de/de/norm/din-en-iso-3766/66056354), [ÖNORM EN ISO 3766:2004-11-01](https://www.austrian-standards.at/de/shop/onorm-en-iso-3766-2004-11-01~p1450164) und die ergänzende [ÖNORM A 6220:2011-12-01](https://www.austrian-standards.at/de/shop/onorm-a-6220-2011-12-01~p1908545). Die Kataloge belegen deren Gegenstand. Als Gestaltungshilfe dienen die [österreichische Richtlinie Bewehrungszeichnungen von 2001](https://www.bautechnik.pro/Shop/artikelshow?IDArtikel=2a2b52c5-a8fc-4f51-894e-2d826bdb1092&ffg=true), Abschnitte 3 und 4, und die unten genannte deutsche Planinhaltsliste. A3, Schriftfeld, S-Kennzeichnung und Strichfarben sind Darstellungsentscheidungen von REBAR. Eine vollständige Übereinstimmung mit den kostenpflichtigen Zeichnungsnormen ist nicht nachgewiesen.
 
 ## Was wird verglichen?
 
@@ -75,3 +75,11 @@ Beim Bügel bezeichnet Doppelhaken die allgemeine geometrische Form mit zwei nac
 Der Abgleich ist eine Geometrieprüfung ohne zusätzlichen nationalen Grenzwert. Die Mitte jeder Stabachse wird gegen konvexe Teilvolumen in lokalen Millimetern geprüft. Die Deckenflächen werden nach Randversatz zerlegt und Öffnungen je wirksamer Schicht auf die Fläche begrenzt. Bei einer gekrümmten Wand werden Wand und Laibungen abschnittsweise durch Hüllen der Eckpunkte angenähert. Die Reserve berücksichtigt die Schranke der linearen Interpolation längs und quer zur Achse. Gekrümmte Stabteile werden mit höchstens 0,02 mm Pfeilhöhe in Sehnen zerlegt. Grenzfälle innerhalb der ausgewiesenen Rechenreserve bleiben gesperrt.
 
 Für jedes Segment wird der kleinste Abstand zwischen Achse und Volumen bestimmt. Der lichte Abstand ist dieser Wert abzüglich des halben Stabdurchmessers, nach unten auf null beschränkt. Der Algorithmus sucht auch Treffer zwischen zwei Bügelstationen. Die äußersten Kontaktstationen werden durch Intervallschachtelung bestimmt. Die Tabelle gibt die Abstände zum angenäherten Volumen aus, keine Eindringtiefe und keine Aussage über statische Zulässigkeit.
+
+## Einbettung am geraden Rechteckträger
+
+Die sechs Deckungen L/R/O/U/A/B in mm sind Projektvorgaben. Der Schnitt blickt von A nach B, bei STRUCT nach rechts entlang −y und nach unten entlang −z. Die verlegte Achse enthält den XYZ-Versatz einmal. Der Vergleich misst den Abstand zur Stahloberfläche einschließlich Bügeln und Haken. Gerade Längsstäbe enden mit einer ebenen Stirnfläche. Bei gebogenen Enden wird die Rohrhülle berücksichtigt. Im Prüfprotokoll stehen für jede Fläche die kritische Position, Station, Ist und Soll.
+
+Unter **Träger bearbeiten** rechteckige Aussparungen mit einer Zeile je Öffnung erfassen. Auf die eindeutige Kennung folgen zuerst die beiden Stationen, dann die beiden X-Grenzen von links, die beiden Y-Grenzen von oben und zuletzt die geforderte Deckung zur Öffnung. Alle Maße sind in mm. Die Öffnungen sind eigene lokale Eingaben, unabhängig von übernommenen PLAN-Körpern. Der Abstand zur Öffnung wird entlang der Stabsegmente geprüft, bei Bögen unter Berücksichtigung der Sehnenabweichung. Eine Unterschreitung sperrt die Ausgabe. Bei zugeordnetem STRUCT-Lauf oder örtlicher Aussparung sind definierte Stabenden, Bügelgeometrie, positive Deckungen und ein konstanter Rechteckquerschnitt erforderlich.
+
+Die Geometrieprüfung ist unabhängig von der Wahl Deutschland oder Österreich. Sie bestimmt keine national erforderliche Deckung. Die Analyse liefert keine Freigabe und keinen Bewehrungsbedarf.

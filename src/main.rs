@@ -23,6 +23,7 @@ mod planblatt;
 mod profil;
 mod projekt;
 mod rechenlauf;
+mod schnittkraft;
 mod verbund;
 mod verlegung;
 mod vermassung;
@@ -32,6 +33,7 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let mut pfad = None;
+    let mut entwurf_pfad = None;
     let mut pruefen = false;
     let mut grat = false;
     let mut beispiel = false;
@@ -40,6 +42,11 @@ fn main() -> Result<(), String> {
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
+            Some("--entwurf") if entwurf_pfad.is_none() => {
+                entwurf_pfad = Some(PathBuf::from(
+                    args.next().ok_or("Dateiname für den Fachentwurf fehlt.")?,
+                ))
+            }
             Some("--planblatt") => {
                 ausgabe = Some(PathBuf::from(args.next().ok_or("HTML-Dateiname fehlt.")?))
             }
@@ -66,7 +73,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--check] [--check-astra] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -100,6 +107,12 @@ fn main() -> Result<(), String> {
     } else {
         plan::Plan::neu()
     };
+    if let Some(path) = entwurf_pfad {
+        if quelle.pfad.is_none() || stand.is_some() {
+            return Err("--entwurf erfordert eine PLAN-Datei.".into());
+        }
+        stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
     if let Some(path) = ausgabe {
         let s = stand
             .as_ref()
