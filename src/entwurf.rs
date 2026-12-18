@@ -10,7 +10,8 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-const LIMIT: u64 = 16 * 1024 * 1024;
+// Ein vollständiger Gebäudelauf enthält je Feld alle zugehörigen Kombinationen.
+const LIMIT: u64 = 128 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Stand {
@@ -20,6 +21,8 @@ pub struct Stand {
     pub fundament: Option<crate::fundament::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuetzenkorb: Option<crate::stuetzenkorb::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pfahlkopf: Option<crate::pfahlkopf::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spannstahl: Option<crate::spannstahl::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +48,9 @@ struct Datei {
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     crate::flaechen::pruefe_zuordnung(&s.flaechen, p)?;
+    if s.pfahlkopf.as_ref().is_some_and(|v| !v.passt(p)) {
+        return Err("Pfahlkopfprojekt oder Revision abweichend.".into());
+    }
     if s.spannstahl.as_ref().is_some_and(|v| !v.passt(p)) {
         return Err("Spannstahlprojekt oder Revision abweichend.".into());
     }
@@ -81,12 +87,15 @@ fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
 pub fn lokal(path: &Path) -> Result<Option<(Plan, Stand)>, String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().map_err(|e| e.to_string())?.len() > LIMIT {
-        return Err("Projekt größer als 16 MiB.".into());
+        return Err("Projekt größer als 128 MiB.".into());
     }
     let mut bytes = Vec::new();
     file.take(LIMIT + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("Projekt größer als 128 MiB.".into());
+    }
     let data = match serde_json::from_slice::<Datei>(&bytes) {
         Ok(d) => d,
         Err(e)
@@ -119,7 +128,7 @@ pub fn lesen(path: &Path, p: &Plan) -> Result<Stand, String> {
         .read_to_end(&mut b)
         .map_err(|e| e.to_string())?;
     if b.len() as u64 > LIMIT {
-        return Err("Der Fachentwurf ist größer als 16 MiB.".into());
+        return Err("Der Fachentwurf ist größer als 128 MiB.".into());
     }
     let raw: serde_json::Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
     if raw.get("schemaVersion").is_some() || raw.get("request").is_some() || raw.is_array() {
@@ -208,7 +217,7 @@ pub fn speichern(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
     };
     let b = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
     if b.len() as u64 > LIMIT {
-        return Err("Der Entwurf ist zu groß.".into());
+        return Err("Der Entwurf ist größer als 128 MiB.".into());
     }
     let mut f = fs::OpenOptions::new()
         .write(true)

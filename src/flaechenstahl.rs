@@ -79,6 +79,33 @@ pub struct Eingabe {
 }
 
 impl Eingabe {
+    pub(crate) fn vorlage(&self) -> Self {
+        let mut v = self.clone();
+        v.stand.clear();
+        v
+    }
+    pub(crate) fn querschnitt_pruefen(
+        &mut self,
+        h: f64,
+        land: &str,
+        region: &str,
+    ) -> Result<(), String> {
+        self.daten(h, land, region)?;
+        self.stand = self.signatur(h);
+        Ok(())
+    }
+    pub(crate) fn bezuege(&self) -> String {
+        format!(
+            "{} · {} · {} · {} Zwangsfälle · {} · {} · Stahluntergrenzen {:.1?} mm²/m",
+            self.norm,
+            self.exposition,
+            self.quelle,
+            self.rissfaelle.len(),
+            self.zwang,
+            self.verankerung,
+            self.zusatzprofil
+        )
+    }
     #[cfg(test)]
     pub(crate) fn wand_teststand(&mut self, h: f64) {
         self.stand = self.signatur(h);

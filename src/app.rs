@@ -22,6 +22,7 @@ pub enum Seite {
     Arbeit,
     Flaechen,
     Fundamente,
+    Pfahlkopf,
     Spannstahl,
     Zugband,
     Stuetzen,
@@ -36,6 +37,7 @@ impl Seite {
             Self::Arbeit => TITEL,
             Self::Flaechen => "Platten und Wände",
             Self::Fundamente => "Fundamente",
+            Self::Pfahlkopf => "Pfahlkopfplatten",
             Self::Spannstahl => "Spannglieder",
             Self::Zugband => "Zugbänder",
             Self::Stuetzen => "Stützen",
@@ -86,6 +88,7 @@ pub struct App {
     feldansicht: crate::verlegung::Ansicht,
     flaechenansicht: crate::flaechen::Sicht,
     fundamentansicht: crate::fundament::Sicht,
+    pfahlkopfansicht: crate::pfahlkopf::Sicht,
     spannstahlansicht: crate::spannstahl::Sicht,
     zugbandansicht: crate::zugband::Sicht,
     stuetzenansicht: crate::stuetzenkorb::Sicht,
@@ -153,6 +156,7 @@ impl App {
             feldansicht: Default::default(),
             flaechenansicht: Default::default(),
             fundamentansicht: Default::default(),
+            pfahlkopfansicht: Default::default(),
             spannstahlansicht: Default::default(),
             zugbandansicht: Default::default(),
             stuetzenansicht: Default::default(),
@@ -304,6 +308,7 @@ impl App {
         self.feldansicht = Default::default();
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
+        self.pfahlkopfansicht = Default::default();
         self.spannstahlansicht = Default::default();
         self.zugbandansicht = Default::default();
         self.stuetzenansicht = Default::default();
@@ -455,6 +460,7 @@ impl App {
     pub fn laden(&mut self, s: Stand) {
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
+        self.pfahlkopfansicht = Default::default();
         self.spannstahlansicht = Default::default();
         self.zugbandansicht = Default::default();
         self.stuetzenansicht = Default::default();
@@ -477,6 +483,8 @@ impl App {
                 Seite::Flaechen
             } else if self.stand.fundament.is_some() && self.stand.fach.feld.is_none() {
                 Seite::Fundamente
+            } else if self.stand.pfahlkopf.is_some() && self.stand.fach.feld.is_none() {
+                Seite::Pfahlkopf
             } else if self.stand.spannstahl.is_some() && self.stand.fach.feld.is_none() {
                 Seite::Spannstahl
             } else if self.stand.zugband.is_some() && self.stand.fach.feld.is_none() {
@@ -573,6 +581,10 @@ impl App {
             (
                 "Fundamente · Einzelfundament · Sohlpressung · Durchstanzen · EC2",
                 Seite::Fundamente,
+            ),
+            (
+                "Pfahlkopfplatte · Pfähle · Gründung · EC2",
+                Seite::Pfahlkopf,
             ),
             ("Spannstahl · Anker · Vorspannung · EC2", Seite::Spannstahl),
             (
@@ -859,6 +871,7 @@ impl App {
                                     (BEREICH, Seite::Arbeit),
                                     ("Platten und Wände", Seite::Flaechen),
                                     ("Fundamente", Seite::Fundamente),
+                                    ("Pfahlkopfplatten", Seite::Pfahlkopf),
                                     ("Spannglieder", Seite::Spannstahl),
                                     ("Zugbänder", Seite::Zugband),
                                     ("Stützen", Seite::Stuetzen),
@@ -919,6 +932,7 @@ impl App {
                                 (Seite::Arbeit, ID, BEREICH, SYMBOL),
                                 (Seite::Flaechen, "flaechen", "Platten und Wände", 5),
                                 (Seite::Fundamente, "fundamente", "Fundamente", 6),
+                                (Seite::Pfahlkopf, "pfahlkopf", "Pfahlkopfplatten", 7),
                                 (Seite::Spannstahl, "spannstahl", "Spannglieder", 7),
                                 (Seite::Zugband, "zugband", "Zugbänder", 7),
                                 (Seite::Stuetzen, "stuetzen", "Stützen", 7),
@@ -1224,11 +1238,12 @@ impl App {
             ui.set_width(ui.available_width());
             if seite==Seite::Arbeit&&self.projektleiste(ui,c){return}
             match seite{
-                Seite::Fundamente|Seite::Flaechen|Seite::Stuetzen|Seite::Spannstahl|Seite::Zugband=>{
+                Seite::Fundamente|Seite::Flaechen|Seite::Stuetzen|Seite::Pfahlkopf|Seite::Spannstahl|Seite::Zugband=>{
                     let alt=self.stand.clone();
                     let titel=match seite{
                         Seite::Fundamente=>{self.fundamentansicht.zeigen(ui,&self.plan,&mut self.stand.fundament);"Fundamentbewehrung"}
                         Seite::Flaechen=>{self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);"Flächenbewehrung"}
+                        Seite::Pfahlkopf=>{self.pfahlkopfansicht.zeigen(ui,&self.plan,&mut self.stand.pfahlkopf);"Pfahlkopfbewehrung"}
                         Seite::Spannstahl=>{self.spannstahlansicht.zeigen(ui,&self.plan,&mut self.stand.spannstahl);"Spannstahlbewehrung"}
                         Seite::Zugband=>{self.zugbandansicht.zeigen(ui,&self.plan,&mut self.stand.zugband);"Zugbandbewehrung"}
                         Seite::Stuetzen=>{self.stuetzenansicht.zeigen(ui,&self.plan,&mut self.stand.stuetzenkorb);"Stützenbewehrung"}
@@ -1558,6 +1573,7 @@ mod tests {
                 Seite::Arbeit,
                 Seite::Flaechen,
                 Seite::Fundamente,
+                Seite::Pfahlkopf,
                 Seite::Spannstahl,
                 Seite::Zugband,
                 Seite::Stuetzen,
@@ -1860,6 +1876,7 @@ impl App {
                 && self.stand.fach.feld.is_none()
                 && self.stand.flaechen.is_empty()
                 && self.stand.fundament.is_none()
+                && self.stand.pfahlkopf.is_none()
                 && self.stand.spannstahl.is_none()
                 && self.stand.zugband.is_none()
                 && self.stand.stuetzenkorb.is_none()

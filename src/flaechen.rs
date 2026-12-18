@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 mod ausgabe;
+mod daten;
+mod gebaeude;
 mod geometrie;
 mod import;
 pub(crate) mod randstahl;
@@ -92,8 +94,10 @@ pub struct Feld {
     nullpunkt_m: Ort,
     achsen: [Ort; 3],
     ringe_mm: Vec<Vec<Punkt>>,
-    netz: Vec<Element>,
-    lasten: Vec<Last>,
+    netz: daten::Liste<Element>,
+    lasten: daten::Liste<Last>,
+    #[serde(skip)]
+    merkmal: daten::Merkmal,
     winkel_grad: f64,
     herkunft: Option<Herkunft>,
     quelle: String,
@@ -132,8 +136,9 @@ impl Default for Feld {
             nullpunkt_m: [0.; 3],
             achsen: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
             ringe_mm: vec![vec![[0.; 2]; 4]],
-            netz: vec![],
-            lasten: vec![],
+            netz: vec![].into(),
+            lasten: vec![].into(),
+            merkmal: Default::default(),
             winkel_grad: 0.,
             herkunft: None,
             quelle: String::new(),
@@ -156,7 +161,24 @@ impl Default for Feld {
 }
 impl Feld {
     fn quelle_hash(&self) -> String {
-        let basis = hash(&(
+        let herkunft = self.herkunft.as_ref().map(|h| {
+            (
+                &h.id,
+                &h.quelle,
+                &h.modell,
+                &h.snapshot,
+                &h.lauf,
+                &h.bericht,
+                &h.land,
+                &h.region,
+                &h.regel,
+                h.probe,
+                h.geprueft,
+                &h.stoff,
+                &h.kombinationen,
+            )
+        });
+        let kurz = hash(&(
             &self.id,
             &self.land,
             &self.region,
@@ -165,26 +187,23 @@ impl Feld {
             self.nullpunkt_m,
             self.achsen,
             &self.ringe_mm,
-            &self.netz,
-            &self.lasten,
-            self.herkunft.as_ref().map(|h| {
-                (
-                    &h.id,
-                    &h.quelle,
-                    &h.modell,
-                    &h.snapshot,
-                    &h.lauf,
-                    &h.bericht,
-                    &h.land,
-                    &h.region,
-                    &h.regel,
-                    h.probe,
-                    h.geprueft,
-                    &h.stoff,
-                    &h.kombinationen,
-                )
-            }),
+            &herkunft,
         ));
+        let basis = self.merkmal.wert(kurz, &self.netz, &self.lasten, || {
+            hash(&(
+                &self.id,
+                &self.land,
+                &self.region,
+                &self.grundlage,
+                self.dicke_mm,
+                self.nullpunkt_m,
+                self.achsen,
+                &self.ringe_mm,
+                &self.netz,
+                &self.lasten,
+                herkunft,
+            ))
+        });
         if let Some(q) = &self.wandabgleich {
             hash(&("Wandabschnitte", &basis, q.kennung()))
         } else {
@@ -536,6 +555,7 @@ impl Feld {
                     self.id
                 ));
             }
+            gebaeude::planplatte(p, self, &h.quelle)?;
         }
         Ok(())
     }
@@ -581,7 +601,7 @@ impl Feld {
         let ids = self.netz.iter().map(|e| e.id).collect::<BTreeSet<_>>();
         let mut schluessel = BTreeSet::new();
         let mut arten = BTreeMap::new();
-        let mut werte = self.lasten.clone();
+        let mut werte = self.lasten.to_vec();
         let (s, c) = self.winkel_grad.to_radians().sin_cos();
         for f in &mut werte {
             if !FAMILIEN.contains(&f.art.as_str())
@@ -736,6 +756,9 @@ impl Feld {
 }
 fn quelle_vorhanden(p: &Plan, id: &str) -> bool {
     p.index(id).is_some()
+        || p.hoehen
+            .iter()
+            .any(|e| e.platte.as_deref() == Some(id) || e.dach.as_deref() == Some(id))
         || p.koerper
             .iter()
             .any(|k| k.token.as_deref() == Some(id) || k.bezug == id)

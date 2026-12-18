@@ -214,6 +214,11 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
         let b = &p.bezug;
         let snapshot = crate::planauftrag::snapshot(&b.projekt_id, modell, &b.revision, &b.digest);
         if p.modell.as_ref().is_some_and(|m| m != modell)
+            || r.get("sourceModel")
+                .is_some_and(|q| q["modelId"] != modell || q["snapshotHash"] != snapshot)
+            || r["system"]
+                .get("modellkennung")
+                .is_some_and(|q| q != modell)
             || teil["projectId"] != b.projekt_id
             || teil["snapshotHash"] != snapshot
             || teil["revisionId"] != b.revision
@@ -440,8 +445,8 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
             nullpunkt_m: ursprung,
             achsen: [x, y, z],
             ringe_mm,
-            netz,
-            lasten,
+            netz: netz.into(),
+            lasten: lasten.into(),
             herkunft: Some(herkunft),
             quelle: format!("STRUCT · {} · {id} · {}", b.revision, run),
             ..Feld::default()

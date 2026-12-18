@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 #[derive(Default)]
 pub struct Sicht {
+    gebaeude: super::gebaeude::Sicht,
     aktiv: usize,
     seite: usize,
     lage: usize,
@@ -762,6 +763,12 @@ impl Sicht {
                     &self.info,
                 );
             });
+        }
+        if self.gebaeude.zeigen(ui, p, felder, &mut self.aktiv) {
+            self.result = None;
+            self.arbeit = None;
+            self.deckungsgeometrie = None;
+            self.loeschen = false;
         }
         let Some(f) = felder.get_mut(self.aktiv) else {
             ui.label("Ein eigenes Feld anlegen oder die Platten und Wände aus dem STRUCT-Gesamtmodell des geöffneten PLAN-Projekts auswählen.");

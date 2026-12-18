@@ -25,6 +25,7 @@ mod kplan;
 mod laengs;
 mod laengsliste;
 mod norm;
+mod pfahlkopf;
 mod plan;
 mod planauftrag;
 mod planblatt;
@@ -58,6 +59,7 @@ fn main() -> Result<(), String> {
     let mut flaechenplan = None;
     let mut fundamentplan = None;
     let mut zugbandplan = None;
+    let mut pfahlplan = None;
     let mut spannplan = None;
     let mut stuetzenplan = None;
     let mut size = [1440., 900.];
@@ -80,6 +82,12 @@ fn main() -> Result<(), String> {
             Some("--fundamentplan") if fundamentplan.is_none() => {
                 fundamentplan = Some(PathBuf::from(
                     args.next().ok_or("Dateiname mit .html oder .json fehlt.")?,
+                ));
+            }
+            Some("--pfahlplan") if pfahlplan.is_none() => {
+                pfahlplan = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("Dateiname mit .html, .dxf, .json oder .csv fehlt.")?,
                 ));
             }
             Some("--spannplan") if spannplan.is_none() => {
@@ -123,7 +131,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--spannplan Ausgabe.html|.json|.csv|.dxf] [--zugbandplan Ausgabe.html|.json|.csv|.dxf] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--pfahlplan Ausgabe.html|.json|.csv|.dxf] [--spannplan Ausgabe.html|.json|.csv|.dxf] [--zugbandplan Ausgabe.html|.json|.csv|.dxf] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -162,6 +170,32 @@ fn main() -> Result<(), String> {
             return Err("--entwurf erfordert eine PLAN-Datei.".into());
         }
         stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
+    if let Some(path) = pfahlplan {
+        if spannplan.is_some()
+            || zugbandplan.is_some()
+            || stuetzenplan.is_some()
+            || ausgabe.is_some()
+            || fundamentplan.is_some()
+            || flaechenplan.is_some()
+            || pruefen
+            || bild.is_some()
+        {
+            return Err("Pfahlplan als eigenen Auftrag starten.".into());
+        }
+        let s = stand
+            .as_ref()
+            .ok_or("Einen gespeicherten Pfahlentwurf laden.")?;
+        s.fach.aktuell(&quelle)?;
+        pfahlkopf::ausgeben(
+            &path,
+            &quelle,
+            s.pfahlkopf
+                .as_ref()
+                .ok_or("In diesem Entwurf sind keine Pfahlkopfplatten vorhanden.")?,
+        )?;
+        println!("Pfahlplan gespeichert · {}", path.display());
+        return Ok(());
     }
     if let Some(path) = spannplan {
         if zugbandplan.is_some()
