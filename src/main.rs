@@ -39,6 +39,7 @@ mod stuetzenkorb;
 mod verbund;
 mod verlegung;
 mod vermassung;
+mod wandabgleich;
 mod zugband;
 
 use eframe::egui;

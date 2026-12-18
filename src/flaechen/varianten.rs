@@ -119,6 +119,18 @@ pub(super) fn suchen(
                 }
             }
         }
+        if let Some(v) = &neu.wandabgleich {
+            match neu.wandpruefung(v, &plan, None, false, &q.je_element) {
+                Ok(e) => {
+                    anzahl += e.offen.len();
+                    fehler.extend(e.fehler);
+                }
+                Err(m) => {
+                    unvollstaendig += 1;
+                    hinweise.push(format!("{raster:?} · Wandabgleich · {m}"));
+                }
+            }
+        }
         fehler.sort();
         fehler.dedup();
         ergebnisse.push(Zeile {

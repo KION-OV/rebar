@@ -349,6 +349,9 @@ th:first-child,td:first-child{text-align:left}th{background:#e8f2f4}thead{displa
         if let Some(q) = &e.verformung {
             out.push_str(&crate::plattenverformung::bericht(q));
         }
+        if let Some(q) = &e.wandabgleich {
+            out.push_str(&crate::wandabgleich::bericht(q));
+        }
         out.push_str("</article>");
     }
     out.push_str("</body></html>");

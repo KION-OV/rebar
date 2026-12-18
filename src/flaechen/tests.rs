@@ -2,6 +2,182 @@ use super::*;
 use std::sync::atomic::AtomicBool;
 
 #[test]
+fn wandabgleich_struktur_und_ruecklesen() {
+    use crate::wandabgleich::tests as wa;
+    use serde_json::{json, Value};
+    let Some(wurzel) = std::env::var_os("REBAR_WANDABGLEICH_ORDNER") else {
+        return;
+    };
+    for land in ["DE", "AT"] {
+        let dir = Path::new(&wurzel).join(land);
+        let p = Plan::oeffnen(&dir.join("Wand.kplan"), &AtomicBool::new(false)).unwrap();
+        let data = std::fs::read(dir.join("Bericht.json")).unwrap();
+        let mut f = import::lesen(&data, &p).unwrap().felder.remove(0);
+        assert!(f.eingabe.wand);
+        assert_eq!(f.land, land);
+        assert_eq!(f.dicke_mm, 240.);
+        assert!(gleich(f.achsen[0][0], 0.6) && gleich(f.achsen[0][1], 0.8));
+        assert_eq!(f.ringe_mm.len(), 2);
+        let mut doc: Value = serde_json::from_slice(&data).unwrap();
+        let m = &doc["surfaceMembers"]["members"][0];
+        let mut referenz = json!({"country":land,"region":f.region,"generation":1});
+        for key in ["projectId", "modelId", "revisionId", "snapshotHash", "run"] {
+            referenz[key] = m[key].clone();
+        }
+        doc["concreteWallDesign"]["planReference"] = referenz;
+        assert!(import::lesen(&serde_json::to_vec(&doc).unwrap(), &p).is_ok());
+        let schema = &mut doc["concreteWallDesign"];
+        schema.as_object_mut().unwrap().remove("planReference");
+        assert!(import::lesen(&serde_json::to_vec(&doc).unwrap(), &p).is_ok());
+        doc["concreteWallDesign"]["planReference"] = json!({"snapshotHash":"falsch"});
+        assert!(import::lesen(&serde_json::to_vec(&doc).unwrap(), &p).is_err());
+        doc["concreteWallDesign"]
+            .as_object_mut()
+            .unwrap()
+            .remove("planReference");
+        for (teil, wert) in [
+            ("/units", json!("N, mm")),
+            ("/input/waende/0/fck", json!(60.)),
+            ("/walls/0/cases/0/rows/0/raw/0", json!(1234.)),
+            ("/walls/0/cases/0/rows/0/wall/4", json!(1234.)),
+            ("/walls/0/cases/0/rows/0/check/eta", json!(1234.)),
+            ("/walls/0/mesh/flaeche", json!(42.)),
+            ("/walls/0/axisDistanceMm/0/0", json!(0.)),
+            ("/walls/0/reviewCurrent", json!(false)),
+            ("/walls/0/cases/0/cuts/0/height", json!(81.)),
+            ("/walls/0/section", json!("Ausgetauscht")),
+            ("/walls/0/open/0", json!("Fehlende Laibung")),
+        ] {
+            let vorher = doc["concreteWallDesign"].pointer(teil).unwrap().clone();
+            *doc["concreteWallDesign"].pointer_mut(teil).unwrap() = wert;
+            assert!(
+                import::lesen(&serde_json::to_vec(&doc).unwrap(), &p).is_err(),
+                "{land} · {teil}"
+            );
+            *doc["concreteWallDesign"].pointer_mut(teil).unwrap() = vorher;
+        }
+        f.eingabe = ec2::pruefeingabe(land, true);
+        f.wandabgleich
+            .as_ref()
+            .unwrap()
+            .uebernehmen(0, &mut f.eingabe)
+            .unwrap();
+        assert_eq!(f.eingabe.stab_mm, [12., 14., 12., 14.]);
+        f.eingabe.wand_teststand(f.dicke_mm);
+        f.dichte = 7850.;
+        f.stahl = "Teststahl B500".into();
+        f.lagerlaenge_mm = Some(12000.);
+        f.betrachter = "Synthetischer Softwaretest".into();
+        let (plan, _) = f.vorbereiten().unwrap();
+        wa::ergaenzen(f.wandabgleich.as_mut().unwrap());
+        wa::haken(
+            f.wandabgleich.as_mut().unwrap(),
+            Feld::wandstaebe(&plan),
+            &f.ringe_mm,
+            f.eingabe.aussen_y,
+        );
+        f.randstahl = Some(randstahl::pruefeingabe(&f, &plan));
+        let rand = randstahl::rechnen(f.randstahl.as_ref().unwrap(), &f, &plan).unwrap();
+        let g = geometrie::deckung(&f, &plan, Some(&rand)).unwrap();
+        f.deckung = Some(g.beispiel(&f.land, &f.region, &f.id));
+        f.bestaetigt = f.stand();
+        let e = f.rechnen().unwrap();
+        let er = e.wandabgleich.as_ref().unwrap();
+        let pruefung = serde_json::to_value(er).unwrap();
+        let abschnitte = pruefung["abschnitte"].as_array().unwrap();
+        assert_eq!(abschnitte.len(), 3);
+        assert_eq!(pruefung["quer"]["vorhanden"], 32);
+        assert_eq!(pruefung["quer"]["belegung"]["zusatz"], json!([8, 8, 8, 8]));
+        assert!(pruefung["quer"]["vert_max"].as_f64().unwrap() > 0.009);
+        assert!(!pruefung["quer"]["geschlossen"].as_bool().unwrap());
+        assert!(er.fehler.is_empty(), "{land} · {:?}", er.fehler);
+        assert!(gleich(
+            pruefung["fehlende_flaeche_m2"].as_f64().unwrap(),
+            0.
+        ));
+        assert!(gleich(pruefung["quer"]["flaeche_m2"].as_f64().unwrap(), 8.));
+        for a in abschnitte {
+            assert_eq!(
+                a["faelle"].as_array().unwrap().len(),
+                10,
+                "{land} · {}",
+                a["offen"]
+            );
+            assert_eq!(a["vergleich"].as_array().unwrap().len(), 4);
+            for l in a["vergleich"].as_array().unwrap() {
+                assert!(l["wirksam_mm"].as_f64().unwrap() <= 150. + 1e-5, "{l}");
+                assert!(
+                    l["vorhanden_mm2_m"].as_f64().unwrap() >= l["soll_mm2_m"].as_f64().unwrap()
+                );
+                assert!(l["stirn_mm"].as_f64().unwrap() >= 35. - 1e-5);
+            }
+        }
+        for u in pruefung["unterbrechungen"].as_array().unwrap() {
+            assert_eq!(u["achsen_mm"].as_array().unwrap().len(), 7);
+        }
+        let mut ungueltig = f.clone();
+        let mut verdreht = f.vorbereiten().unwrap().0;
+        verdreht.staebe[0].ende_m[0] += 0.01;
+        assert!(f
+            .wandpruefung(
+                f.wandabgleich.as_ref().unwrap(),
+                &verdreht,
+                Some(&rand),
+                true,
+                &e.nachweis.je_element
+            )
+            .unwrap_err()
+            .contains("3D-Stabachse"));
+        wa::fehlplatzieren(ungueltig.wandabgleich.as_mut().unwrap());
+        assert_ne!(ungueltig.stand(), ungueltig.bestaetigt);
+        assert!(ungueltig.rechnen().is_err());
+        ungueltig.bestaetigt = ungueltig.stand();
+        let abw = ungueltig.rechnen().unwrap().wandabgleich.unwrap();
+        assert!(abw.fehler.iter().any(|t| t.contains("Haken 1 ")));
+        assert!(abw
+            .fehler
+            .iter()
+            .any(|t| t.contains("Haken 2 ") || t.contains("Haken 3 ")));
+        let html = crate::wandabgleich::bericht(&abw);
+        assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+        println!("{land} · {} Grundstäbe, {} Zusatzstäbe, {} offene Punkte/{} Fehler im Wandabgleich · {:?}",e.plan.staebe.len(),rand.staebe.len(),er.offen.len(),er.fehler.len(),er.fehler);
+        if std::env::var_os("REBAR_WANDABGLEICH_NUR_PRUEFEN").is_some() {
+            continue;
+        }
+        let stand = crate::entwurf::Stand {
+            flaechen: vec![f],
+            ..Default::default()
+        };
+        let aus = dir.join("REBAR");
+        std::fs::create_dir_all(&aus).unwrap();
+        let datei = aus.join("Bewehrung.json");
+        if !datei.exists() {
+            crate::entwurf::speichern(&datei, &p, &stand).unwrap();
+        }
+        let neu = crate::entwurf::lesen(&datei, &p).unwrap();
+        assert_eq!(stand, neu);
+        let f = &neu.flaechen[0];
+        let e = f.rechnen().unwrap();
+        for ext in ["html", "json"] {
+            let dst = aus.join(format!("Flaechenplan.{ext}"));
+            if !dst.exists() {
+                ausgabe::speichern(&dst, &p, &[(f, &e)]).unwrap();
+            }
+        }
+        let html = std::fs::read_to_string(aus.join("Flaechenplan.html")).unwrap();
+        assert!(
+            html.contains("Wandabgleich mit STRUCT")
+                && html.contains("Querabstützung")
+                && html.contains("Öffnung")
+                && !html.contains("NaN")
+        );
+        let doc: Value =
+            serde_json::from_slice(&std::fs::read(aus.join("Flaechenplan.json")).unwrap()).unwrap();
+        assert_eq!(doc["members"][0]["result"]["wandabgleich"], pruefung);
+    }
+}
+
+#[test]
 fn plattenverformung_uebergabe_und_ruecklesen() {
     let Some(wurzel) = std::env::var_os("REBAR_PLATTENVERFORMUNG_ORDNER") else {
         return;

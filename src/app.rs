@@ -805,7 +805,13 @@ impl App {
                     ui.add(
                         Label::new(txt(format!(
                             "{}   /   {}   /   {}",
-                            p.name, p.bezug.revision, p.ebenen[p.aktiv]
+                            p.name,
+                            p.bezug.revision,
+                            if p.eigen() {
+                                self.seite.titel()
+                            } else {
+                                &p.ebenen[p.aktiv]
+                            }
                         )))
                         .truncate(),
                     );

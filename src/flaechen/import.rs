@@ -400,10 +400,36 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
             ..Feld::default()
         };
         f.eingabe.wand = wand;
+        if wand {
+            f.wandabgleich = crate::wandabgleich::importieren(r, &f.wandbezug()?)?;
+        } else if r["concreteWallDesign"]["walls"]
+            .as_array()
+            .is_some_and(|t| {
+                t.iter()
+                    .any(|q| q["memberId"] == id && q.get("blocked").is_none())
+            })
+        {
+            return Err(format!(
+                "{id} · Wandnachweis für eine nicht lotrechte Fläche."
+            ));
+        }
         let stand = f.quelle_hash();
         f.herkunft.as_mut().unwrap().stand = stand;
         f.bezug(p)?;
         felder.push(f);
+    }
+    if let Some(waende) = r["concreteWallDesign"]["walls"].as_array() {
+        for w in waende.iter().filter(|q| q.get("blocked").is_none()) {
+            if !felder.iter().any(|f| {
+                f.wandabgleich.is_some()
+                    && f.herkunft.as_ref().is_some_and(|h| w["memberId"] == h.id)
+            }) {
+                return Err(
+                    "Aktiver STRUCT-Wandabschnitt ohne eindeutig zugeordnete vertikale Schale."
+                        .into(),
+                );
+            }
+        }
     }
     if felder.is_empty() {
         return Err(format!(

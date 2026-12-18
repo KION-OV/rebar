@@ -41,6 +41,24 @@ struct Kante {
     teilung: f64,
     as_seite: f64,
 }
+impl Eingabe {
+    pub(super) fn wanddetails(&self) -> (f64, Vec<crate::wandabgleich::Kante>) {
+        (
+            self.streifen,
+            self.kanten
+                .iter()
+                .map(|q| crate::wandabgleich::Kante {
+                    ring: q.ring,
+                    kante: q.nr,
+                    art: q.art.clone(),
+                    beleg: q.beleg.clone(),
+                    teilung: q.teilung,
+                    as_seite: q.as_seite,
+                })
+                .collect(),
+        )
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Gruppe {

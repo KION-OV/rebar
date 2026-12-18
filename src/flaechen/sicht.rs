@@ -504,6 +504,10 @@ fn ergebnisse(
         }
     });
     ec2::anzeigen(ui, &e.nachweis);
+    if let Some(q) = &e.wandabgleich {
+        ui.separator();
+        crate::wandabgleich::anzeigen(ui, q);
+    }
     if let Some(q) = &e.verformung {
         ui.separator();
         crate::plattenverformung::anzeigen(ui, q);
@@ -637,6 +641,9 @@ impl Sicht {
                             f.deckung = alt.deckung.clone();
                             f.randstahl = alt.randstahl.clone();
                             f.verformung = alt.verformung.clone();
+                            if let (Some(q), Some(alt)) = (&mut f.wandabgleich, &alt.wandabgleich) {
+                                q.abgleichen(alt);
+                            }
                             if let Some(q) = &mut f.durchstanzen {
                                 q.stand.clear();
                             }
@@ -758,7 +765,11 @@ impl Sicht {
                 "Durchstanzen",
                 "Ränder und Öffnungen",
                 "Betondeckung",
-                "Verformung",
+                if f.eingabe.wand {
+                    "Wandabgleich"
+                } else {
+                    "Verformung"
+                },
                 "Plan und Nachweise",
             ]
             .iter()
@@ -879,6 +890,22 @@ impl Sicht {
                             crate::betondeckung::unvollstaendig(ui, &mut f.deckung, m.clone())
                         }
                     }
+                }
+            }
+            7 if f.eingabe.wand => {
+                if let Some(mut q) = f.wandabgleich.take() {
+                    let staebe = ec2::lagen(&f.eingabe, f.dicke_mm)
+                        .and_then(|l| geometrie::verlegen(f, l))
+                        .map(|p| Feld::wandstaebe(&p));
+                    if crate::wandabgleich::zeigen(ui, &mut q, &mut f.eingabe, &f.ringe_mm, &staebe)
+                    {
+                        f.randstart = [None; 4];
+                        f.rastergrenze = None;
+                        f.bestaetigt.clear();
+                    }
+                    f.wandabgleich = Some(q);
+                } else {
+                    ui.label("Für den Abschnittsabgleich den vollständigen linearen Bericht mit Stahlbetonwänden aus STRUCT importieren.");
                 }
             }
             7 => {

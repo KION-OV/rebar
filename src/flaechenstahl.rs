@@ -79,6 +79,31 @@ pub struct Eingabe {
 }
 
 impl Eingabe {
+    #[cfg(test)]
+    pub(crate) fn wand_teststand(&mut self, h: f64) {
+        self.stand = self.signatur(h);
+    }
+    pub(crate) fn wand_rissgrenze(&self) -> f64 {
+        self.w_max
+    }
+    pub(crate) fn wand_uebernehmen(&mut self, land: &str, region: &str, werte: [f64; 7]) {
+        let [fck, fyk, ecm, fct_eff, dg, phi, wk] = werte;
+        self.wand = true;
+        self.korndurchmesser = dg;
+        if self.land != land || self.region != region || land == "DE" {
+            self.zuordnen(land, region);
+        }
+        if self.fck != fck {
+            self.fctm = 0.;
+        }
+        self.fck = fck;
+        self.fyk = fyk;
+        self.ecm = ecm;
+        self.fct_eff = fct_eff;
+        self.phi_eff = phi;
+        self.w_max = wk;
+        self.stand.clear();
+    }
     pub(crate) fn gzg_material(&self) -> [f64; 4] {
         [self.ecm, self.fctm, self.fct_eff, self.phi_eff]
     }
