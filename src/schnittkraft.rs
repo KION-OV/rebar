@@ -45,7 +45,7 @@ pub struct Fall {
 pub struct Daten {
     schema: String,
     convention: String,
-    cases: Vec<Fall>,
+    pub cases: Vec<Fall>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -104,7 +104,7 @@ impl Probe {
     fn mm(&self) -> f64 {
         self.x_m * 1000.
     }
-    fn seite(&self) -> &str {
+    pub fn seite(&self) -> &str {
         match self.side.as_str() {
             "left" => "links (x−)",
             "right" => "rechts (x+) ",
@@ -166,6 +166,9 @@ impl Lauf {
         self.validieren()
     }
     pub fn validieren(&self) -> Result<(), String> {
+        if let Some(b) = &self.design {
+            b.pruefen(self)?;
+        }
         let Some(d) = &self.schnitte else {
             return if self.bereiche.is_empty() {
                 Ok(())

@@ -38,7 +38,7 @@ Unter **Planblatt** zuerst Land und Bundesland wählen. Regelwerk mit Ausgabe, B
 
 Unter **Vorgaben je Achsabschnitt** die Quelle, Anfang und Ende in mm sowie die vorgegebene Querkraftbewehrung in cm²/m erfassen. Zusätzliche Grenzen für Achs- und Schenkelabstand sowie das gerade Hakenende sind möglich. Die Auswertung nennt das maßgebende Bügelpaar. Die Teilbereiche müssen nicht mit den grafischen Zonen übereinstimmen.
 
-Die Grundwerte gelten für alle Träger des Projekts. Die ergänzenden Prüfprofile bleiben an Bauteil und Quellstand gebunden. **Ausgabe → Prüfprotokoll · alle Vorschauen** speichert auch bei Abweichungen einen eigenen HTML-Bericht. Astra nutzt dasselbe Prüfergebnis. Geprüft werden die sechs Deckungsangaben, Abstände aufeinanderfolgender Bügel einschließlich Bereichsübergängen, lichte Weiten paralleler Stäbe, Biegerollendurchmesser und Verankerungsvorgaben je Bügelende. Widersprüche sperren Übernahme und Ausgabe. Leere Prüfwerte bleiben offen. Die Anwendung enthält keine vollständigen nationalen Normtexte oder automatischen Bemessungsnachweise.
+Die Grundwerte gelten für alle Träger des Projekts. Die ergänzenden Prüfprofile bleiben an Bauteil und Quellstand gebunden. **Ausgabe → Prüfprotokoll · alle Vorschauen** speichert auch bei Abweichungen einen eigenen HTML-Bericht. Astra nutzt dasselbe Prüfergebnis. Geprüft werden die sechs Deckungsangaben, Abstände aufeinanderfolgender Bügel einschließlich Bereichsübergängen, lichte Weiten paralleler Stäbe, Biegerollendurchmesser und Verankerungsvorgaben je Bügelende. Widersprüche sperren Übernahme und Ausgabe. Leere Prüfwerte bleiben offen. Die optionale [EC2-Querschnittsbemessung](docs/EC2.md) ergänzt diese Detailprüfung. Nationale Normtexte sind nicht enthalten.
 
 Bei geneigten Trägern beide Z-Höhen angeben. Stationen liegen entlang der räumlichen Achse. Zusätzliche Querschnitte mit Achsmaß, Breite und Höhe erfassen. Unter **+ Bereich kopieren** einen eigenen Bereich benennen, seine Grenzen anpassen und bei Bedarf als Auflagerzone kennzeichnen. Jeder Bereich hat eigene Abstände, Fixierungen und Formparameter. An gemeinsamen Endachsen zählt bei gleicher Form ein Bügel. Für einen markierten Bügel lässt sich im Schnitt ein Fixpunkt vormerken. Unter **Vorgabe** dessen Achsmaß anpassen und fixieren. Die Vorschau vor der Übernahme kontrollieren.
 
@@ -68,7 +68,7 @@ Wähle **Öffnen → Campus Lindenhof · Beispiel** für [UZ-04 im Testprojekt P
 
 **Entwicklungsgrenze**
 
-Die Anwendung teilt eine Strecke geometrisch. Sie bestimmt weder Bewehrungsbedarf noch zulässige Abstände und erstellt keine freigegebene Biegeliste.
+Die geometrische Verteilung folgt der Eingabe. Im EC2-Bereich kann REBAR den Querschnitt und den Stahlbedarf für ausgewählte Einwirkungen vergleichen. Maßgebende Abstandsgrenzen sind vorzugeben. Eine Freigabe erteilt die Anwendung nicht.
 
 Astra verwendet hier lokale Regeln. Vorschläge lassen sich prüfen, übernehmen und zurücknehmen. Optional lässt sich ein lokaler Modellserver für kontextbezogene Werkzeugvorschläge aktivieren. Der [Produktentwurf](docs/Produkt.md) beschreibt den geplanten Ausbau.
 

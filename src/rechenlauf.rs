@@ -11,6 +11,12 @@ type R<T> = Result<T, String>;
 pub struct Lauf {
     #[serde(
         default,
+        rename = "designBasis",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub design: Option<crate::bemessung::Basis>,
+    #[serde(
+        default,
         rename = "sectionForces",
         skip_serializing_if = "Option::is_none"
     )]
@@ -185,6 +191,11 @@ impl Lauf {
             }
         }
         let mut l = Self {
+            design: r
+                .get("designBasis")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|e| format!("STRUCT · designBasis · {e}"))?,
             schnitte: m
                 .get("sectionForces")
                 .map(|v| serde_json::from_value(v.clone()))
@@ -219,6 +230,7 @@ impl Lauf {
             }
         }
         l.netz(r, &idx)?;
+        l.validieren()?;
         Ok(l)
     }
     fn pruefen(&self, p: &Plan, id: &str) -> R<()> {

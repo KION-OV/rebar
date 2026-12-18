@@ -7,6 +7,7 @@ mod astra;
 mod auftrag;
 mod ausgabe;
 mod auswertung;
+mod bemessung;
 mod bogen;
 mod design;
 mod druck;

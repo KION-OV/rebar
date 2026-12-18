@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 #[derive(Default, Serialize, Deserialize, PartialEq, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Profil {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub ec2: std::collections::BTreeMap<String, crate::bemessung::Eingabe>,
     pub abschnitte: Vec<crate::abschnitt::Abschnitt>,
     pub aktiv: bool,
     pub verlegemass: String,
@@ -247,12 +249,22 @@ impl Blatt {
         b.offen.extend(geo.offen);
         b.vergleich.extend(geo.werte);
         f.laengspruefung(&mut b);
+        if let Some(e) = p.ec2.get(&self.land).filter(|e| e.aktiv) {
+            e.pruefen(self, f, v, z, &mut b)
+        } else {
+            b.fehlt("EC2 · Querschnittsbemessung für dieses Projektland nicht aktiviert")
+        }
         if f.laengs
             .as_ref()
             .is_some_and(|l| l.verbund.land != self.land)
         {
             b.fehler
                 .insert("Verbund · Regelgebiet mit dem Planblatt abgleichen.".into());
+        }
+        if let Some(basis) = f.lauf.as_ref().and_then(|l| l.design.as_ref()) {
+            if basis.country != self.land || basis.region.trim() != self.bundesland.trim() {
+                b.fehler("STRUCT · Land und Region im Planblatt stimmen nicht mit den Einwirkungskombinationen überein.".into())
+            }
         }
         if let Some(msg) = f.schlussfehler(v, z) {
             b.fehlt(&msg)

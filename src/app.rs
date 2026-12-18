@@ -1660,6 +1660,27 @@ impl App {
             crate::schnittkraft::ui(ui, self.stand.fach.feld.as_mut().unwrap());
             self.merke(alt, "Schnittgrößenauswahl");
             ui.collapsing(
+                "EC2 · Querschnitt, Kombinationen und Gebrauchstauglichkeit",
+                |ui| {
+                    let alt = self.stand.clone();
+                    let bl = &mut self.stand.blatt;
+                    let f = self.stand.fach.feld.as_ref().unwrap();
+                    if !matches!(bl.land.as_str(), "AT" | "DE") {
+                        ui.label("Im Planblatt Deutschland oder Österreich wählen.");
+                        return;
+                    }
+                    let mut profil = bl.profil(f);
+                    let mut e = profil.ec2.get(&bl.land).cloned().unwrap_or_default();
+                    let vorher = e.clone();
+                    e.ui(ui, bl, f);
+                    if e != vorher {
+                        profil.ec2.insert(bl.land.clone(), e);
+                        bl.profile.insert(crate::norm::schluessel(f), profil);
+                    }
+                    self.merke(alt, "EC2-Eingaben");
+                },
+            );
+            ui.collapsing(
                 "Längsbewehrung · Bemessung, Verankerung und Stöße",
                 |ui| {
                     let alt = self.stand.clone();
