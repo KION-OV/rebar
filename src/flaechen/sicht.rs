@@ -504,6 +504,10 @@ fn ergebnisse(
         }
     });
     ec2::anzeigen(ui, &e.nachweis);
+    if let Some(q) = &e.verformung {
+        ui.separator();
+        crate::plattenverformung::anzeigen(ui, q);
+    }
     if let Some(q) = &e.randstahl {
         ui.separator();
         super::randstahl::anzeigen(ui, q);
@@ -632,6 +636,7 @@ impl Sicht {
                             f.durchstanzen = alt.durchstanzen.clone();
                             f.deckung = alt.deckung.clone();
                             f.randstahl = alt.randstahl.clone();
+                            f.verformung = alt.verformung.clone();
                             if let Some(q) = &mut f.durchstanzen {
                                 q.stand.clear();
                             }
@@ -753,6 +758,7 @@ impl Sicht {
                 "Durchstanzen",
                 "Ränder und Öffnungen",
                 "Betondeckung",
+                "Verformung",
                 "Plan und Nachweise",
             ]
             .iter()
@@ -875,6 +881,21 @@ impl Sicht {
                     }
                 }
             }
+            7 => {
+                let ringe = f.grundriss();
+                crate::plattenverformung::zeigen(
+                    ui,
+                    &mut f.verformung,
+                    &f.land,
+                    &f.region,
+                    !f.eingabe.wand && f.achsen[2][2] >= 1. - 1e-8,
+                    f.dicke_mm,
+                    &ringe,
+                    &f.lasten,
+                    f.netz.is_empty(),
+                    f.eingabe.gzg_material(),
+                );
+            }
             _ => {}
         }
         ui.separator();
@@ -884,7 +905,7 @@ impl Sicht {
                 Ok(Ok(e)) => {
                     if job == &k && k == f.bestaetigt {
                         self.result = Some(e);
-                        self.seite = 7;
+                        self.seite = 8;
                         self.info.clear();
                     } else {
                         self.meldung(Err("Die Fläche wurde zwischenzeitlich geändert oder gewechselt. Ergebnis verworfen.".into()))
@@ -956,7 +977,7 @@ impl Sicht {
                 ctx.request_repaint();
             });
         }
-        if self.seite == 7 {
+        if self.seite == 8 {
             if let Some(e) = self
                 .result
                 .as_ref()

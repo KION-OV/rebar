@@ -18,6 +18,8 @@ pub struct Stand {
     pub flaechen: Vec<crate::flaechen::Feld>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fundament: Option<crate::fundament::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuetzenkorb: Option<crate::stuetzenkorb::Eingabe>,
     #[serde(default)]
     pub blatt: crate::planblatt::Blatt,
     #[serde(default)]
@@ -39,6 +41,9 @@ struct Datei {
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     crate::flaechen::pruefe_zuordnung(&s.flaechen, p)?;
+    if s.stuetzenkorb.as_ref().is_some_and(|v| !v.passt(p)) {
+        return Err("Stützen und PLAN-Revision oder Modellkennung passen nicht zusammen.".into());
+    }
     if s.fundament.as_ref().is_some_and(|f| !f.passt(p)) {
         return Err(
             "Die Fundamente gehören zu einer anderen PLAN-Revision oder einem anderen Modell."

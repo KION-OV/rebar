@@ -22,6 +22,18 @@ pub(super) struct Platte {
     outline: Vec<Pt>,
 }
 impl Platte {
+    pub(super) fn skalieren(&mut self, mass: f64) {
+        if let Some(x) = &mut self.slab {
+            *x *= mass
+        }
+        if let Some(x) = &mut self.finish {
+            *x *= mass
+        }
+        for p in &mut self.outline {
+            p.x *= mass;
+            p.y *= mass
+        }
+    }
     fn tiefe(&self) -> Option<f64> {
         Some(self.slab.filter(|x| *x > 0.)? + self.finish.filter(|x| *x >= 0.)?)
     }
@@ -37,6 +49,14 @@ pub(super) struct Treppe {
     covered: usize,
 }
 impl Treppe {
+    pub(super) fn skalieren(&mut self, mass: f64) {
+        for p in [&mut self.start, &mut self.end] {
+            p.x *= mass;
+            p.y *= mass
+        }
+        self.width *= mass;
+        self.margin *= mass;
+    }
     fn loch(&self) -> Result<Vec<Pt>, String> {
         let (dx, dy) = (self.end.x - self.start.x, self.end.y - self.start.y);
         let l = dx.hypot(dy);
@@ -81,6 +101,16 @@ pub struct Ebene {
     pub loecher: Vec<Vec<Pt>>,
     #[serde(skip)]
     pub dachrand: Vec<Pt>,
+}
+impl Niveau {
+    pub(super) fn skalieren(&mut self, mass: f64) {
+        if let Some(v) = &mut self.clear {
+            *v *= mass
+        }
+        if let Some(pl) = &mut self.plate {
+            pl.skalieren(mass)
+        }
+    }
 }
 fn mm(m: f64) -> Option<i32> {
     (m.abs() <= 100000.).then(|| (m * 1000.).round() as i32)

@@ -103,9 +103,24 @@ pub(super) fn suchen(
         {
             unvollstaendig += 1;
         }
+        let mut anzahl = plan.offen.len() + q.offen.len();
+        if let Some(v) = &neu.verformung {
+            match neu
+                .verformungskontext(&plan, &lasten)
+                .and_then(|k| crate::plattenverformung::rechnen(v, &k, &q.je_element))
+            {
+                Ok(e) => {
+                    anzahl += e.offen.len();
+                    fehler.extend(e.fehler);
+                }
+                Err(m) => {
+                    unvollstaendig += 1;
+                    hinweise.push(format!("{raster:?} · Verformung · {m}"));
+                }
+            }
+        }
         fehler.sort();
         fehler.dedup();
-        let anzahl = plan.offen.len() + q.offen.len();
         ergebnisse.push(Zeile {
             raster,
             kg: plan.kg,

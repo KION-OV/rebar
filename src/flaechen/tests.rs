@@ -1,6 +1,84 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 
+#[test]
+fn plattenverformung_uebergabe_und_ruecklesen() {
+    let Some(wurzel) = std::env::var_os("REBAR_PLATTENVERFORMUNG_ORDNER") else {
+        return;
+    };
+    for land in ["DE", "AT"] {
+        let dir = Path::new(&wurzel).join(land);
+        let p = Plan::oeffnen(&dir.join("Platte.kplan"), &AtomicBool::new(false)).unwrap();
+        let mut stand =
+            crate::entwurf::lesen(&dir.join("Deckung").join("Bewehrung.json"), &p).unwrap();
+        let f = &mut stand.flaechen[0];
+        assert_eq!(f.land, land);
+        assert_eq!(f.stand(), f.bestaetigt);
+        f.verformung = Some(crate::plattenverformung::tests::vorgabe(
+            land,
+            &f.region,
+            "SLS_QP-001",
+            false,
+        ));
+        assert_ne!(f.stand(), f.bestaetigt);
+        f.bestaetigt = f.stand();
+        let e = f.rechnen().unwrap();
+        let er = e.verformung.as_ref().unwrap();
+        let pruefung = serde_json::to_value(er).unwrap();
+        let streifen = pruefung["streifen"].as_array().unwrap();
+        assert_eq!(streifen.len(), 3);
+        for s in &streifen[..2] {
+            assert_eq!(
+                s["luecken"].as_array().unwrap().len(),
+                0,
+                "{}",
+                s["luecken"]
+            );
+            assert_eq!(s["faelle"].as_array().unwrap().len(), 6);
+            for f in s["faelle"].as_array().unwrap() {
+                assert!(f["meldung"].is_null(), "{}", f["meldung"]);
+                assert!(!f["kurve"].as_array().unwrap().is_empty());
+                if f["art"] == "SLS_QP" {
+                    assert!(f["ende_mm"].as_f64().unwrap() > 0.);
+                }
+            }
+        }
+        assert!(!streifen[2]["luecken"].as_array().unwrap().is_empty());
+        assert!(streifen[2]["faelle"].as_array().unwrap().is_empty());
+        assert!(er.offen.iter().any(|t| t.contains("Drillmoment")));
+        assert!(er.fehler.is_empty(), "{land} · {:?}", er.fehler);
+        if std::env::var_os("REBAR_PLATTENVERFORMUNG_NUR_PRUEFEN").is_some() {
+            continue;
+        }
+        let aus = dir.join("Verformung");
+        std::fs::create_dir_all(&aus).unwrap();
+        let datei = aus.join("Bewehrung.json");
+        if !datei.exists() {
+            crate::entwurf::speichern(&datei, &p, &stand).unwrap();
+        }
+        let neu = crate::entwurf::lesen(&datei, &p).unwrap();
+        assert_eq!(stand, neu);
+        let f = &neu.flaechen[0];
+        let e = f.rechnen().unwrap();
+        for ext in ["html", "json"] {
+            let dst = aus.join(format!("Flaechenplan.{ext}"));
+            if !dst.exists() {
+                ausgabe::speichern(&dst, &p, &[(f, &e)]).unwrap();
+            }
+        }
+        let html = std::fs::read_to_string(aus.join("Flaechenplan.html")).unwrap();
+        assert!(
+            html.contains("Plattenverformung")
+                && html.contains("Biegelinien")
+                && html.contains("Öffnung")
+                && !html.contains("NaN")
+        );
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(aus.join("Flaechenplan.json")).unwrap()).unwrap();
+        assert_eq!(doc["members"][0]["result"]["verformung"], pruefung);
+    }
+}
+
 fn beispiel() -> Feld {
     let mut f = Feld {
         id: "P-01".into(),

@@ -104,6 +104,8 @@ pub struct Feld {
     deckung: Option<crate::deckung::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     randstahl: Option<randstahl::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verformung: Option<crate::plattenverformung::Eingabe>,
     stahl: String,
     dichte: f64,
     betrachter: String,
@@ -135,6 +137,7 @@ impl Default for Feld {
             durchstanzen: None,
             deckung: None,
             randstahl: None,
+            verformung: None,
             stahl: String::new(),
             dichte: 0.,
             betrachter: String::new(),
@@ -201,7 +204,44 @@ impl Feld {
         if let Some(v) = &self.randstahl {
             stand = hash(&("Randstahl", &stand, v));
         }
+        if let Some(v) = &self.verformung {
+            stand = hash(&("Plattenverformung", &stand, v));
+        }
         stand
+    }
+    fn verformungskontext<'a>(
+        &'a self,
+        plan: &geometrie::Verlegung,
+        lasten: &'a [Last],
+    ) -> R<crate::plattenverformung::Kontext<'a>> {
+        Ok(crate::plattenverformung::Kontext {
+            land: &self.land,
+            region: &self.region,
+            h: self.dicke_mm,
+            eben: !self.eingabe.wand && self.achsen[2][2] >= 1. - 1e-8,
+            fck: self.eingabe.material()[0],
+            fyk: self.eingabe.material()[1],
+            gzg: self.eingabe.gzg_material(),
+            lagen: ec2::lagen(&self.eingabe, self.dicke_mm)?,
+            ringe: self.grundriss(),
+            netz: self
+                .netz
+                .iter()
+                .map(|t| (t.id, t.punkte.map(|x| self.lokal(x))))
+                .collect(),
+            staebe: plan
+                .staebe
+                .iter()
+                .map(|s| crate::plattenverformung::Stab {
+                    lage: s.lage,
+                    pos: s.pos,
+                    d: s.d,
+                    a: s.a,
+                    b: s.b,
+                })
+                .collect(),
+            lasten,
+        })
     }
     fn durchstanzdaten(&self, plan: &geometrie::Verlegung) -> R<Stanzdaten> {
         if self.eingabe.wand || self.achsen[2][2] < 1. - 1e-8 {
@@ -383,9 +423,18 @@ impl Feld {
         } else {
             offen.push("Manuelle Flächenwerte gelten für die gesamte Fläche. Vollständigkeit gesondert beurteilen.".into())
         }
-        if !self.eingabe.wand {
-            offen.push("Auflagerstreifen und Durchbiegung gesondert untersuchen.".into())
-        }
+        let verformung = if let Some(v) = &self.verformung {
+            let k = self.verformungskontext(&plan, &lasten)?;
+            let q = crate::plattenverformung::rechnen(v, &k, &nachweis.je_element)?;
+            offen.extend(q.offen.iter().cloned());
+            offen.push("Die Streifen gelten für die gewählten Achsen. Abdeckung der Auflagerstreifen und globale Plattenverformung gesondert nachweisen.".into());
+            Some(q)
+        } else {
+            if !self.eingabe.wand {
+                offen.push("Auflagerstreifen und Durchbiegung gesondert untersuchen.".into())
+            }
+            None
+        };
         let randstahl = self
             .randstahl
             .as_ref()
@@ -442,6 +491,7 @@ impl Feld {
             durchstanzen,
             deckung,
             randstahl,
+            verformung,
             offen,
         })
     }
@@ -488,6 +538,8 @@ struct Ergebnis {
     deckung: Option<crate::deckung::Ergebnis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     randstahl: Option<randstahl::Ergebnis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verformung: Option<crate::plattenverformung::Ergebnis>,
     offen: Vec<String>,
 }
 impl Ergebnis {
@@ -512,11 +564,16 @@ impl Ergebnis {
             + self.durchstanzen.as_ref().map_or(0, |v| v.fehler.len())
             + self.deckung.as_ref().map_or(0, |v| v.fehler.len())
             + self.randstahl.as_ref().map_or(0, |v| v.fehler.len())
+            + self.verformung.as_ref().map_or(0, |v| v.fehler.len())
     }
     fn hinweise(&self) -> impl Iterator<Item = &String> {
         self.offen.iter().filter(|v| {
             !self.nachweis.offen.contains(v)
                 && !self.randstahl.as_ref().is_some_and(|s| s.offen.contains(v))
+                && !self
+                    .verformung
+                    .as_ref()
+                    .is_some_and(|s| s.offen.contains(v))
                 && !self.deckung.as_ref().is_some_and(|s| s.offen.contains(v))
                 && !self
                     .durchstanzen

@@ -2,7 +2,11 @@
 
 **Bewehrungsplanung** · Entwicklungsstand 0.1.0
 
-Bewehrung für Träger, Platten, Wände und rechteckige Einzelfundamente planen. Die Fachentwürfe bleiben an die PLAN-Revision gebunden. Die Bemessung verwendet die erste Eurocode-Generation. Offene Nachweise und die Geltung der nationalen Regeln sind vor einer Nutzung im Bauprojekt zu klären.
+Bewehrung für Träger, Stützen, Platten, Wände und rechteckige Einzelfundamente planen. Die Fachentwürfe bleiben an die PLAN-Revision gebunden. Die Bemessung verwendet die erste Eurocode-Generation. Offene Nachweise und die Geltung der nationalen Regeln sind vor einer Nutzung im Bauprojekt zu klären.
+
+Unter [Stützen](docs/Stuetzenkorb.md) einen bestätigten STRUCT-Stand importieren oder einen eigenen Bewehrungskorb eingeben. `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --stuetzenplan Stuetzenplan.html` gibt den aktuellen Stützenplan aus. Für JSON, CSV und DXF die entsprechende Dateiendung wählen.
+
+Für [Plattenverformungen](docs/Plattenverformung.md) lassen sich in der Fläche durchgehende Streifen beider Bewehrungsrichtungen auswerten. Ein Streifen über einer Öffnung bleibt mit Begründung offen.
 
 Für [Fundamente](docs/Fundament.md) stehen der Import aus STRUCT, die Eingabe am Bauteil und ein eigener Plan zur Verfügung. Mit `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --fundamentplan Fundamentplan.html` lässt sich ein bestätigter Rechenstand auch als HTML oder mit der Endung `.json` als Datensatz ausgeben. Die [Schubfuge nach Abschnitt 6.2.5](docs/Schubfuge.md) gehört zur Trägereingabe.
 

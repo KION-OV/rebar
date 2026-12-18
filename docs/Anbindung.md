@@ -2,6 +2,10 @@
 
 ## Im aktuellen Programm
 
+Der Leser akzeptiert die PLAN-Einheit m und die explizite Angabe mm im Feld `lengthUnit`. Ohne Angabe gilt das bisherige Meterformat. Zeichnungsobjekte, Geschosshöhen, Schichtdicken, Öffnungen und Randversätze werden vor der Zuordnung auf Meter gebracht. Neigungen, Richtungen, IDs und Achsenfolgen bleiben unverändert. Unbekannte Einheiten halten den Import an.
+
+Für den [Stützenkorb](Stuetzenkorb.md) wird eine vorhandene Stützenreferenz oder ein in STRUCT ausdrücklich bestätigter Punkt einer Linie oder eines Kreises benötigt. Der Punkt legt ausschließlich X und Y fest. Die Stützenhöhe und die Abmessungen stammen in diesem Fall aus dem bestätigten STRUCT-Modell. Die automatische Übernahme prüft Revisionsbezug und Achslage erneut.
+
 Der lokale Leser öffnet einen gespeicherten Stand im SQLite-Format 2. Die Verbindung ist schreibgeschützt. Header, Schema, Revision und SHA-256-Prüfwerte der Daten werden geprüft. Die Objektverweise müssen mit den Ebenen und den zugehörigen Wänden übereinstimmen. Ein fremdes Format, eine unvollständige Zuordnung oder beschädigte Prüfdaten führen zu einer Fehlermeldung. Der bisher geöffnete Stand bleibt verfügbar.
 
 Je Ebene zeigt die Fachansicht „Bauteilbezug für die Detailplanung“. Grundlage sind die übernommenen Zeichenobjekte. Die Achslängen sind keine Stahllängen. Die Anzeige macht keine Annahmen zu unbekannten fachlichen Eigenschaften.

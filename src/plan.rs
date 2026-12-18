@@ -3,6 +3,8 @@
 use crate::kplan;
 #[path = "hoehe.rs"]
 mod hoehe;
+#[path = "planmass.rs"]
+mod planmass;
 use hoehe::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -127,6 +129,8 @@ pub struct Plan {
 }
 #[derive(Deserialize)]
 struct Header {
+    #[serde(rename = "lengthUnit", default)]
+    einheit: Option<String>,
     #[serde(rename = "modelId", default)]
     modell: Option<String>,
     book: Book,
@@ -185,6 +189,13 @@ struct Element {
 }
 fn art(klasse: &str) -> (&str, &str) {
     match klasse {
+        "COLUMN" => ("column", "Stütze"),
+        "BEAM" => ("beam", "Träger"),
+        "SLAB" => ("slab", "Decke"),
+        "FOUNDATION" => ("foundation", "Gründung"),
+        "CORE" => ("core", "Kern"),
+        "ROOF" => ("roof", "Dach"),
+        "OPENING" => ("opening", "Öffnung"),
         "WALL" => ("wall", "Wand"),
         "DOOR" => ("door", "Tür"),
         "WINDOW" => ("window", "Fenster"),
@@ -323,8 +334,9 @@ impl Plan {
     }
     pub fn oeffnen(path: &Path, stop: &AtomicBool) -> Result<Self, String> {
         let (bild, rev) = kplan::load(path, stop)?;
-        let h: Header = serde_json::from_slice(&bild.project)
+        let mut h: Header = serde_json::from_slice(&bild.project)
             .map_err(|e| format!("Projektkopf unbekannt. {e}"))?;
+        let mass = planmass::normalisieren(&mut h)?;
         let n = h.levels.len();
         if !(1..=512).contains(&n) || h.book.meta.uid.trim().is_empty() {
             return Err("Projekt- oder Geschosskennung fehlt.".into());
@@ -387,7 +399,7 @@ impl Plan {
                 sonder.insert(token.clone());
                 let teil: Teil =
                     serde_json::from_slice(&row.payload).map_err(|_| "Wanddaten fehlen.")?;
-                let e = teil.item;
+                let e = planmass::element(teil.item, mass)?;
                 let wand = Wand {
                     a: e.a,
                     b: e.b,
@@ -435,6 +447,7 @@ impl Plan {
             let e = serde_json::from_slice::<Teil>(&row.payload)
                 .map_err(|err| format!("Objekt {token} ist unlesbar. {err}"))?
                 .item;
+            let e = planmass::element(e, mass)?;
             let (kind, typ) = art(&row.class);
             if kind.is_empty()
                 || kind != e.kind

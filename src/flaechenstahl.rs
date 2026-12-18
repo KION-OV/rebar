@@ -79,6 +79,9 @@ pub struct Eingabe {
 }
 
 impl Eingabe {
+    pub(crate) fn gzg_material(&self) -> [f64; 4] {
+        [self.ecm, self.fctm, self.fct_eff, self.phi_eff]
+    }
     pub(crate) fn groesstkorn(&self) -> f64 {
         self.korndurchmesser
     }

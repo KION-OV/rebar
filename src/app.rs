@@ -22,6 +22,7 @@ pub enum Seite {
     Arbeit,
     Flaechen,
     Fundamente,
+    Stuetzen,
     Modell,
     Projekt,
     Verlauf,
@@ -33,6 +34,7 @@ impl Seite {
             Self::Arbeit => TITEL,
             Self::Flaechen => "Platten und Wände",
             Self::Fundamente => "Fundamente",
+            Self::Stuetzen => "Stützen",
             Self::Modell => "Grundriss und Objekte",
             Self::Projekt => "Projektstand",
             Self::Verlauf => "Bearbeitungsverlauf",
@@ -80,6 +82,7 @@ pub struct App {
     feldansicht: crate::verlegung::Ansicht,
     flaechenansicht: crate::flaechen::Sicht,
     fundamentansicht: crate::fundament::Sicht,
+    stuetzenansicht: crate::stuetzenkorb::Sicht,
     menu: Menu,
     grat: bool,
     schmal: bool,
@@ -144,6 +147,7 @@ impl App {
             feldansicht: Default::default(),
             flaechenansicht: Default::default(),
             fundamentansicht: Default::default(),
+            stuetzenansicht: Default::default(),
             menu,
             grat,
             seite,
@@ -292,6 +296,7 @@ impl App {
         self.feldansicht = Default::default();
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
+        self.stuetzenansicht = Default::default();
         self.gesichert = self.stand.clone();
         self.historie.clear();
         self.wieder.clear();
@@ -440,6 +445,7 @@ impl App {
     pub fn laden(&mut self, s: Stand) {
         self.flaechenansicht = Default::default();
         self.fundamentansicht = Default::default();
+        self.stuetzenansicht = Default::default();
         self.feldansicht = Default::default();
         self.ki = crate::astra::Astra::neu();
         self.stand = s.clone();
@@ -459,6 +465,8 @@ impl App {
                 Seite::Flaechen
             } else if self.stand.fundament.is_some() && self.stand.fach.feld.is_none() {
                 Seite::Fundamente
+            } else if self.stand.stuetzenkorb.is_some() && self.stand.fach.feld.is_none() {
+                Seite::Stuetzen
             } else {
                 Seite::Arbeit
             },
@@ -549,6 +557,10 @@ impl App {
             (
                 "Fundamente · Einzelfundament · Sohlpressung · Durchstanzen · EC2",
                 Seite::Fundamente,
+            ),
+            (
+                "Stützen · Stützenkorb · Stützenbewehrung · EC2",
+                Seite::Stuetzen,
             ),
             ("Projektstand", Seite::Projekt),
             (
@@ -820,6 +832,7 @@ impl App {
                                     (BEREICH, Seite::Arbeit),
                                     ("Platten und Wände", Seite::Flaechen),
                                     ("Fundamente", Seite::Fundamente),
+                                    ("Stützen", Seite::Stuetzen),
                                     ("Verlauf", Seite::Verlauf),
                                     ("Hilfe", Seite::Hilfe),
                                 ] {
@@ -877,6 +890,7 @@ impl App {
                                 (Seite::Arbeit, ID, BEREICH, SYMBOL),
                                 (Seite::Flaechen, "flaechen", "Platten und Wände", 5),
                                 (Seite::Fundamente, "fundamente", "Fundamente", 6),
+                                (Seite::Stuetzen, "stuetzen", "Stützen", 7),
                             ],
                         ),
                         (
@@ -1179,23 +1193,18 @@ impl App {
             ui.set_width(ui.available_width());
             if seite==Seite::Arbeit&&self.projektleiste(ui,c){return}
             match seite{
-                Seite::Fundamente=>{
+                Seite::Fundamente|Seite::Flaechen|Seite::Stuetzen=>{
                     let alt=self.stand.clone();
-                    self.fundamentansicht.zeigen(ui,&self.plan,&mut self.stand.fundament);
+                    let titel=match seite{
+                        Seite::Fundamente=>{self.fundamentansicht.zeigen(ui,&self.plan,&mut self.stand.fundament);"Fundamentbewehrung"}
+                        Seite::Flaechen=>{self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);"Flächenbewehrung"}
+                        Seite::Stuetzen=>{self.stuetzenansicht.zeigen(ui,&self.plan,&mut self.stand.stuetzenkorb);"Stützenbewehrung"}
+                        _=>unreachable!()
+                    };
                     if self.stand!=alt {
                         self.stand.vorschlag=None;
-                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Fundamentbewehrung")&&self.gesichert!=alt){
-                            self.merke(alt,"Fundamentbewehrung")
-                        }else{self.wieder.clear()}
-                    }
-                }
-                Seite::Flaechen=>{
-                    let alt=self.stand.clone();
-                    self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);
-                    if self.stand!=alt {
-                        self.stand.vorschlag=None;
-                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Flächenbewehrung")&&self.gesichert!=alt){
-                           self.merke(alt,"Flächenbewehrung")
+                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel==titel)&&self.gesichert!=alt){
+                            self.merke(alt,titel)
                         }else{self.wieder.clear()}
                     }
                 }
@@ -1516,6 +1525,7 @@ mod tests {
                 Seite::Arbeit,
                 Seite::Flaechen,
                 Seite::Fundamente,
+                Seite::Stuetzen,
                 Seite::Projekt,
                 Seite::Modell,
                 Seite::Verlauf,
@@ -1539,6 +1549,8 @@ mod tests {
         assert!(app.treffer().is_empty());
         app.suche.wort = "Sohlpressung".into();
         assert_eq!(app.treffer()[0].1, Seite::Fundamente);
+        app.suche.wort = "Stützenkorb".into();
+        assert_eq!(app.treffer()[0].1, Seite::Stuetzen);
         app.suche.wort = " UZ-04 ".into();
         assert_eq!(app.treffer()[0].2, app.plan.index("UZ-04"));
         let key = |key| Event::Key {
@@ -1813,6 +1825,7 @@ impl App {
                 && self.stand.fach.feld.is_none()
                 && self.stand.flaechen.is_empty()
                 && self.stand.fundament.is_none()
+                && self.stand.stuetzenkorb.is_none()
             {
                 if ui.button("Projekt öffnen …").clicked() {
                     self.anfordern(Aktion::Oeffnen(Datei::Entwurf), c)

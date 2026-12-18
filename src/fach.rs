@@ -749,7 +749,7 @@ impl Feld {
     }
 }
 pub fn pruefe(p: &Plan) -> String {
-    format!("PLAN liefert {} Wände und {} Linien. Öffne den zugehörigen Fachauftrag mit PLAN-Achse, Deckung und STRUCT-Referenz.",p.anzahl("Wand"),p.anzahl("Linie"))
+    format!("PLAN · Wände {} · Träger {} · Stützen {} · Linien {} · Kreise {}. Für die Bemessung die Bauteile mit dem zugehörigen STRUCT-Bericht abgleichen.",p.anzahl("Wand"),p.anzahl("Träger"),p.anzahl("Stütze"),p.anzahl("Linie"),p.anzahl("Kreis"))
 }
 
 impl Fach {
