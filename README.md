@@ -6,6 +6,8 @@ Bewehrung für Träger, Stützen, Platten, Wände und rechteckige Einzelfundamen
 
 Unter [Stützen](docs/Stuetzenkorb.md) einen bestätigten STRUCT-Stand importieren oder einen eigenen Bewehrungskorb eingeben. `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --stuetzenplan Stuetzenplan.html` gibt den aktuellen Stützenplan aus. Für JSON, CSV und DXF die entsprechende Dateiendung wählen.
 
+Die [Querkraft- und Torsionsprüfung](docs/Korbquer.md) verwendet die tatsächlichen Bügel und die gemeinsamen Schnittgrößen jeder Stütze.
+
 Für [Zugbänder und Knoten](docs/Zugband.md) das durchgerechnete Stabwerk aus STRUCT einlesen und die Bewehrung an Konsolen und Stürzen verlegen. Der Zugbandplan enthält Ansichten, Masse und Positionslisten.
 
 Für den [Wandabgleich](docs/Wandabgleich.md) die Schale aus dem STRUCT-Gesamtmodell importieren und den Wandabschnitt wählen. REBAR prüft die horizontalen und vertikalen Stäbe beider Seiten, die Ausschnitte an Öffnungen und die Querabstützung.

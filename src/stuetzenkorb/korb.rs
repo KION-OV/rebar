@@ -65,15 +65,15 @@ pub(super) struct Ergebnis {
     pub stand: String,
 }
 impl Ergebnis {
-    fn check(&mut self, b: bool, t: impl Into<String>) {
+    pub(super) fn check(&mut self, b: bool, t: impl Into<String>) {
         if !b {
             self.fehler.insert(t.into());
         }
     }
-    fn info(&mut self, t: impl Into<String>) {
+    pub(super) fn info(&mut self, t: impl Into<String>) {
         self.vergleich.push(t.into());
     }
-    fn offen(&mut self, t: impl Into<String>) {
+    pub(super) fn offen(&mut self, t: impl Into<String>) {
         self.offen.insert(t.into());
     }
     fn push(&mut self, mut p: Pos) {
@@ -415,7 +415,14 @@ fn endteil(e: &mut Ergebnis, d: &Bemessung, t: &Detail, punkte: &[Punkt], oben: 
     e.offen(format!("{ort} · 100-%-Stoß nur nach fachlicher Klärung von zulässigem Stoßanteil, Druck/Zug, Spaltzug, Außenbügeln und Rückhalt der Anschlussstäbe."));
     Ok(-einzug)
 }
-fn quer(d: &Bemessung, t: &Detail, e: &mut Ergebnis, abstand: f64, rand: f64) -> R<()> {
+fn quer(
+    s: &Stuetze,
+    d: &Bemessung,
+    t: &Detail,
+    e: &mut Ergebnis,
+    abstand: f64,
+    rand: f64,
+) -> R<()> {
     let m = &d.modell;
     let k = &m.korb;
     let de = m.land == "DE";
@@ -443,14 +450,28 @@ fn quer(d: &Bemessung, t: &Detail, e: &mut Ergebnis, abstand: f64, rand: f64) ->
         abstand <= t.schub_s && d.b - 2. * k.c - k.buegel <= t.schub_t,
         "9.2.2 · Projektgrenze für Längs- oder Querabstand der Schubbügel überschritten.",
     );
-    // Schließseite nicht anrechnen. Zwischenbügel bleiben reine Rückhaltung.
+    // Nur geschlossene Ringe liefern auch den zweiten y-Schenkel.
+    let voll = korbquer::ring(s);
+    let cot = s.quer.as_ref().map_or(1., |q| q.cot);
+    ok(inhalt(cot, 1., 3.), "cot θ zwischen 1 und 3 angeben.")?;
     let trag = |beine: f64, z: f64, b: f64| -> (f64, f64, f64) {
         let asw = beine * fl(k.buegel) / abstand;
-        (asw * z * fy / 1000., cw * b * z * nu * fc / 2000., asw / b)
+        (
+            asw * z * fy * cot / 1000.,
+            cw * b * z * nu * fc / (1000. * (cot + 1. / cot)),
+            asw / b,
+        )
     };
-    let (sy, cy, ry) = trag(1., t.zy, d.h);
+    let (sy, cy, ry) = trag(if voll { 2. } else { 1. }, t.zy, d.h);
     let (sz, cz, rz) = trag(2., t.zz, d.b);
-    e.info(format!("6.2.3 · Fachwerk 45° · z y/z {:.1}/{:.1} mm · ν1 {nu:.4} · αcw {cw:.4} · VRd,s y/z {sy:.3}/{sz:.3} kN · VRd,max {cy:.3}/{cz:.3} kN · ρw y/z {ry:.6}/{rz:.6} ≥ {rho:.6} · {}",t.zy,t.zz,t.schubquelle));
+    if s.quer.is_none() {
+        e.info(format!("6.2.3 · Fachwerk 45° · z y/z {:.1}/{:.1} mm · ν1 {nu:.4} · αcw {cw:.4} · VRd,s y/z {sy:.3}/{sz:.3} kN · VRd,max {cy:.3}/{cz:.3} kN · ρw y/z {ry:.6}/{rz:.6} ≥ {rho:.6} · {}",t.zy,t.zz,t.schubquelle));
+    } else {
+        e.info(format!(
+            "9.2.2 · ρw y/z {ry:.6}/{rz:.6} · min {rho:.6} · {}",
+            t.schubquelle
+        ));
+    }
     e.check(
         ry >= rho && rz >= rho,
         "9.2.2 · Mindestquerkraftbewehrung nicht in beiden Richtungen erreicht.",
@@ -492,7 +513,7 @@ fn quer(d: &Bemessung, t: &Detail, e: &mut Ergebnis, abstand: f64, rand: f64) ->
             ort = key.clone();
         }
         max_n = max_n.max(l.n);
-        if l.mt.abs() > 1e-6 {
+        if s.quer.is_none() && l.mt.abs() > 1e-6 {
             e.offen("Torsion · zusätzlicher Nachweis 6.3 für geschlossene Bewehrung erforderlich.")
         }
         e.info(format!(
@@ -526,7 +547,9 @@ fn quer(d: &Bemessung, t: &Detail, e: &mut Ergebnis, abstand: f64, rand: f64) ->
         eta <= 1.,
         "6.2.3 · Konservative lineare Überlagerung beider Querkraftrichtungen überschreitet 1.",
     );
-    e.offen("Querkraft · Fachwerk, Schubabstände, Zusatzlängskraft und Knoten prüfen. Vergleich an den erfassten Schnitten.");
+    if s.quer.is_none() {
+        e.offen("Querkraft · Fachwerk, Schubabstände, Zusatzlängskraft und Knoten prüfen. Vergleich an den erfassten Schnitten.");
+    }
     Ok(())
 }
 impl Stuetze {
@@ -708,7 +731,9 @@ impl Stuetze {
             e.push(Pos::lang("L4", "Schlossstab", ds, k.c, d.l - k.c, halter));
             e.info("Vier Schlossstäbe an den Hakentangenten. Sie zählen nur bei Höchstbewehrung und Masse.");
         } else {
-            e.offen("Keine zusätzlichen Schlossstäbe. Umschlingung der 135°-Haken durch bestehende Stäbe belegen oder Bewehrung ergänzen.");
+            if self.quer.is_none() {
+                e.offen("Keine zusätzlichen Schlossstäbe. Umschlingung der 135°-Haken durch bestehende Stäbe belegen oder Bewehrung ergänzen.");
+            }
         }
         let rolle = if k.buegel < if de { 20. } else { 16. } {
             4.
@@ -718,7 +743,7 @@ impl Stuetze {
         ok(
             inhalt(t.rolle, rolle * k.buegel, 1000.)
                 && inhalt(t.haken, (5. * k.buegel).max(50.), 1000.)
-                && inhalt(t.spalt, 1., d.b),
+                && (korbquer::ring(self) || inhalt(t.spalt, 1., d.b)),
             "8.3 / 8.5 · Biegerolle, Hakenende oder Schlossöffnung prüfen.",
         )?;
         let ab = if de {
@@ -730,7 +755,9 @@ impl Stuetze {
             inhalt(ab, 1., 150.),
             "AT · zulässige Entfernung zur Rückhaltung bis 150 mm belegen.",
         )?;
-        let mut kurven = vec![(aussen(d, t, false)?, 0., 0), (aussen(d, t, true)?, 0., 1)];
+        let ring = korbquer::ring(self);
+        let form = if ring { korbquer::geschlossen } else { aussen };
+        let mut kurven = vec![(form(d, t, false)?, 0., 0), (form(d, t, true)?, 0., 1)];
         let mut block = 0.;
         let mut eck = [1; 4];
         for (achse, n, schritt, breite) in [(0, k.ny, dy, d.h), (1, k.nz, dz, d.b)] {
@@ -819,7 +846,8 @@ impl Stuetze {
             e.offen("Bei ungestützten Zwischenstäben Nähe zu den Eckrückhaltungen und tatsächliche Anlage prüfen.");
         }
         let mut vorher: Vec<(f64, Vec<Punkt>)> = vec![];
-        for (i, (kurve, offset, art)) in kurven.into_iter().enumerate() {
+        for (i, (kurve, offset, art)) in kurven.iter().enumerate() {
+            let (offset, art) = (*offset, *art);
             let nr = format!("B{}", i + 1);
             let plan = kurve.punkte();
             for &[y, z] in &plan {
@@ -858,11 +886,20 @@ impl Stuetze {
                 }
             }
             let form = match art {
+                0 if ring => "Ring · Naht z−",
+                1 if ring => "Ring · Naht z+",
                 0 => "Außenbügel A",
                 1 => "Außenbügel B",
                 _ => "Zwischenbügel",
             };
-            let details = if art < 2 {
+            let details = if ring && art < 2 {
+                format!(
+                    "Achsen {:.2} × {:.2} · 4×90° · Rolle {} mm · Naht mittig nach Biegen",
+                    d.b - 2. * k.c - k.buegel,
+                    d.h - 2. * k.c - k.buegel,
+                    t.rolle
+                )
+            } else if art < 2 {
                 format!(
                     "Achsen {:.2} × {:.2} · 4×90° · 2×135° · Öffnung {}",
                     d.b - 2. * k.c - k.buegel,
@@ -878,7 +915,11 @@ impl Stuetze {
                 k.buegel,
                 kurve.gerade_mm,
                 kurve.bogen_mm,
-                format!("{details} · D {} · Enden 2×{} mm", t.rolle, t.haken),
+                if ring && art < 2 {
+                    details
+                } else {
+                    format!("{details} · D {} · Enden 2×{} mm", t.rolle, t.haken)
+                },
             );
             pos.plan = plan;
             pos.x = x
@@ -889,8 +930,11 @@ impl Stuetze {
                 .collect();
             e.push(pos)
         }
-        quer(d, t, &mut e, frei, rand)?;
-        e.offen("Ausknicken konstruktiv nach 9.5.3 geprüft. Bügelschluss, Hakenumschlingung und Anschlusskörper gesondert nachweisen.");
+        quer(self, d, t, &mut e, frei, rand)?;
+        korbquer::pruefen(self, &mut e, &kurven, &x)?;
+        if self.quer.is_none() {
+            e.offen("Ausknicken konstruktiv nach 9.5.3 geprüft. Bügelschluss, Hakenumschlingung und Anschlusskörper gesondert nachweisen.");
+        }
         Ok(e)
     }
 }

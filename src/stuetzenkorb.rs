@@ -7,6 +7,8 @@ use std::{collections::BTreeSet, f64::consts::PI, path::Path};
 mod ausgabe;
 mod eingang;
 mod korb;
+#[path = "korbquer.rs"]
+mod korbquer;
 mod sicht;
 #[cfg(test)]
 mod tests;
@@ -130,7 +132,25 @@ daten!(Last {
     mz: f64
 });
 daten!(Bemessung{id:String,b:f64,h:f64,l:f64,modell:Modell,faelle:Vec<Last>,lastquelle:String});
-daten!(Herkunft{anker:Option<Anker>,modell:String,snapshot:String,run:String,datei:String,achse:[[i32;3];2],versatz:[i32;3],basis:[[f64;3];3],daten:Bemessung,ergebnis:Value,hinweise:Vec<String>,stand:String});
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Herkunft {
+    anker: Option<Anker>,
+    modell: String,
+    snapshot: String,
+    run: String,
+    datei: String,
+    achse: [[i32; 3]; 2],
+    versatz: [i32; 3],
+    basis: [[f64; 3]; 3],
+    daten: Bemessung,
+    ergebnis: Value,
+    hinweise: Vec<String>,
+    stand: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schief: Option<Value>,
+}
+
 daten!(Ende {
     art: String,
     ueberstand: f64,
@@ -174,7 +194,18 @@ daten!(Detail {
     schub_t: f64,
     schubquelle: String
 });
-daten!(Stuetze{daten:Bemessung,detail:Detail,referenz:Option<Herkunft>,pruefung:String,stand:String});
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stuetze {
+    daten: Bemessung,
+    detail: Detail,
+    referenz: Option<Herkunft>,
+    pruefung: String,
+    stand: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quer: Option<korbquer::Eingabe>,
+}
+
 const DIREKT: &str = "Gerade Verankerung";
 const STOSS: &str = "Übergreifung am Anschluss";
 impl Eingabe {
@@ -243,6 +274,18 @@ impl Stuetze {
             && self.detail.innen == r.daten.modell.korb.einzug()
     }
     fn schluessel(&self, p: &Plan) -> String {
+        if let Some(q) = &self.quer {
+            return hash(&(
+                "stuetzenkorb/1",
+                &p.bezug,
+                &p.modell,
+                &self.daten,
+                &self.detail,
+                &self.referenz,
+                &self.pruefung,
+                q,
+            ));
+        }
         hash(&(
             "stuetzenkorb/1",
             &p.bezug,

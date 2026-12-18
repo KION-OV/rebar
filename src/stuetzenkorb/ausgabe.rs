@@ -319,6 +319,13 @@ fn blatt(h: &mut String, p: &Plan, s: &Stuetze, e: &Ergebnis) {
             }
         }
     }
+    if korbquer::ring(s) {
+        for q in e.pos.iter().filter(|q| q.nr == "B1" || q.nr == "B2") {
+            let [y, z] = q.plan[0];
+            write!(h,"<circle cx='{}' cy='{}' r='1.5' fill='#9a4016'/><text x='{}' y='{}'>Naht {}</text>",x0+y/mq,y0+z/mq,x0+y/mq+3.,y0+z/mq-1.,q.nr).unwrap();
+        }
+        h.push_str("<text x='8' y='186'>Sonderring · Nähte nach dem Biegen · Nachweis im Prüfbericht</text>");
+    }
     let rechts = x0 + d.b / mq;
     let unten = y0 + d.h / mq;
     write!(h,"<path fill='none' stroke='#172e3b' stroke-width='.22' d='M{x0} {y0}v-10m0 2H{rechts}m0 -2v10 M{x0} {y0}h-10m2 0V{unten}m-2 0h10 M{x1} {}H345m-2 0V{}m2 0H{x1}'/><g text-anchor='middle'><text x='95' y='{}'>{} mm</text><text transform='translate({} 108) rotate(-90)'>{} mm</text><text transform='translate(349 {}) rotate(-90)'>{} mm</text></g>",oben(d.l),oben(0.),y0-10.,d.b,x0-10.,d.h,oben(d.l/2.),d.l).unwrap();

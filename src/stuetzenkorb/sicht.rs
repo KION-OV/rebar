@@ -461,6 +461,7 @@ impl Sicht {
             if let Some(r) = &s.referenz {
                 ui.label(format!("STRUCT · {} · {}", r.daten.id, r.run));
                 if let Some(a)=&r.anker{ui.colored_label(WARNUNG,format!("PLAN · nur Punkt {} {} · {}",a.kind,a.point,a.assumption));}
+                korbquer::hinweis(ui,r);
                 ui.collapsing("Ursprüngliche Referenz · keine Freigabe",|ui|{
                     for q in &r.hinweise{ui.label(q);}
                     if let Some(faelle)=r.ergebnis["faelle"].as_array(){for f in faelle{
@@ -483,7 +484,7 @@ impl Sicht {
             }
             match self.seite {
                 0 => daten(ui, &mut s.daten, s.referenz.is_some()),
-                1 => verlegung(ui, s),
+                1 => {verlegung(ui, s);korbquer::eingabe(ui,s)},
                 2 => {
                     ui.strong("Fuß");
                     anschluss(ui, &mut s.detail.unten);

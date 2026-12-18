@@ -310,6 +310,7 @@ fn uebernehmen(
         basis: l.basis(),
         daten: d.clone(),
         ergebnis: res.clone(),
+        schief: korbquer::lesen(item, &d, res)?,
         hinweise,
         stand: String::new(),
     };
