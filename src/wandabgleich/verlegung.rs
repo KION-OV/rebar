@@ -401,7 +401,7 @@ fn lage(
             typ(i)
         ));
     }
-    if anschluss > 0 {
+    if anschluss > 0 && !k.anschluss.is_some_and(|q| q.enden_geprueft[i]) {
         a.offen.push(format!("{} · {anschluss} Endbereiche innerhalb der Randdeckung ohne durchlaufenden Stab. Anschluss und Verankerung separat nachweisen.",typ(i)));
     }
     if einzel > 0 {

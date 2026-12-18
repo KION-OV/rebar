@@ -508,6 +508,10 @@ fn ergebnisse(
         ui.separator();
         crate::wandabgleich::anzeigen(ui, q);
     }
+    if let Some(q) = &e.wandanschluss {
+        ui.separator();
+        crate::wandanschluss::anzeigen(ui, q);
+    }
     if let Some(q) = &e.verformung {
         ui.separator();
         crate::plattenverformung::anzeigen(ui, q);
@@ -641,6 +645,13 @@ impl Sicht {
                             f.deckung = alt.deckung.clone();
                             f.randstahl = alt.randstahl.clone();
                             f.verformung = alt.verformung.clone();
+                            if f.wandabgleich
+                                .as_ref()
+                                .zip(alt.wandabgleich.as_ref())
+                                .is_some_and(|(x, y)| x.kennung() == y.kennung())
+                            {
+                                f.wandanschluss = alt.wandanschluss.clone();
+                            }
                             if let (Some(q), Some(alt)) = (&mut f.wandabgleich, &alt.wandabgleich) {
                                 q.abgleichen(alt);
                             }
@@ -854,6 +865,8 @@ impl Sicht {
                 ui.label("Die Seiten beziehen sich auf die verlegten Lagen X und Y. An Rändern und Öffnungen gilt die Reihenfolge −Z X, −Z Y, +Z X, +Z Y. Der kürzeste Abstand wird für jeden Rand und jede Lage ermittelt.");
                 let key = super::hash(&(
                     &f.randstahl,
+                    &f.wandanschluss,
+                    &f.wandabgleich,
                     &f.stahl,
                     &f.quelle,
                     f.quelle_hash(),
@@ -874,11 +887,7 @@ impl Sicht {
                     let result = ec2::lagen(&f.eingabe, f.dicke_mm)
                         .and_then(|l| geometrie::verlegen(f, l))
                         .and_then(|v| {
-                            let rand = f
-                                .randstahl
-                                .as_ref()
-                                .map(|q| super::randstahl::rechnen(q, f, &v))
-                                .transpose()?;
+                            let (rand, _) = f.zusatzstaebe(&v, None)?;
                             geometrie::deckung(f, &v, rand.as_ref())
                         });
                     self.deckungsgeometrie = Some((key, result));
@@ -904,6 +913,14 @@ impl Sicht {
                         f.bestaetigt.clear();
                     }
                     f.wandabgleich = Some(q);
+                    let mut details = f.wandanschluss.take();
+                    match f.anschlussbezug() {
+                        Ok(b) => crate::wandanschluss::zeigen(ui, &mut details, &b, p),
+                        Err(m) => {
+                            ui.label(m);
+                        }
+                    }
+                    f.wandanschluss = details;
                 } else {
                     ui.label("Für den Abschnittsabgleich den vollständigen linearen Bericht mit Stahlbetonwänden aus STRUCT importieren.");
                 }

@@ -358,7 +358,9 @@ pub(super) fn pruefen(
                 .push("Biegeform, Hakenenden und Montage der Querabstützung belegen.".into());
         }
         let mut gesehen = BTreeMap::<[i64; 2], Vec<P>>::new();
-        for (i, &p) in v.orte.iter().enumerate() {
+        let real = k.anschluss.filter(|a| a.haken_orte.len() == v.orte.len());
+        let orte = real.map_or(v.orte.as_slice(), |a| a.haken_orte.as_slice());
+        for (i, &p) in orte.iter().enumerate() {
             pruefe(
                 p.iter().all(|x| zwischen(*x, -1e7, 1e7)),
                 "Ungültige Stützpunktkoordinate.",
@@ -400,7 +402,9 @@ pub(super) fn pruefen(
                 anrechenbar: passt,
             });
         }
-        hinweis(&mut e.offen,"Haken sind Verbindungspositionen. Biegeradien, Umfassung, Abstände und räumliche Schließung separat nachweisen. Kein automatischer Fertigungsauftrag.");
+        if !real.is_some_and(|a| a.haken_geprueft) {
+            hinweis(&mut e.offen,"Haken sind Verbindungspositionen. Biegeradien, Umfassung, Abstände und räumliche Schließung separat nachweisen. Kein automatischer Fertigungsauftrag.");
+        }
     }
     if let Some(dichte) = q.mindestdichte {
         let soll = (dichte * flaeche - 1e-8).ceil().max(0.) as usize;

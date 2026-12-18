@@ -81,6 +81,15 @@ fn gzt(v: &Eingabe, q: &Querschnitt, k: [f64; 8], out: &mut Auswertung) {
     let gesetz = Gesetz::Gzt(fc);
     let ist = loesen(q, k, q.a, gesetz, None);
     if let Ok(l) = &ist {
+        for i in 0..4 {
+            out.anschluss[i][0] = out.anschluss[i][0].max(l.sigma_s[i]);
+            out.anschluss[i][1] = out.anschluss[i][1].max(-l.sigma_s[i]);
+        }
+        out.ungesichert |= !zul(v, q, *l);
+    } else {
+        out.ungesichert = true;
+    }
+    if let Ok(l) = &ist {
         out.wert(
             "GZT · Betondruckdehnung",
             l.druckgrad(),

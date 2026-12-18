@@ -233,6 +233,7 @@ pub(crate) struct Bezug<'a> {
     pub lasten: &'a [Last],
 }
 pub(crate) struct Ausfuehrung<'a> {
+    pub anschluss: Option<&'a crate::wandanschluss::Ergebnis>,
     pub h: f64,
     pub ersatzbreite: f64,
     pub lagen: [[f64; 3]; 4],
@@ -449,6 +450,47 @@ fn typ(i: usize) -> &'static str {
     LAGEN[i]
 }
 impl Eingabe {
+    pub(crate) fn haken(&self) -> (f64, Vec<[f64; 2]>) {
+        self.ausbau
+            .haken
+            .as_ref()
+            .map(|q| (q.d, q.orte.clone()))
+            .unwrap_or_default()
+    }
+    pub(crate) fn horizontal(&self, e: &Ergebnis, w: &mut crate::wandanschluss::Ergebnis) {
+        let r = &self.quelle.projekt.regeln;
+        for a in &e.abschnitte {
+            if a.vergleich.len() != 4 {
+                continue;
+            }
+            for i in [0, 2] {
+                if a.belegung.zusatz[i + 1] == 0 {
+                    continue;
+                }
+                let rho = a.belegung.anteile[i + 1];
+                let bedarf = (rho
+                    * e.hoehe_mm
+                    * 1000.
+                    * if a.erhoehte_mindestbewehrung {
+                        r.hhoch
+                    } else {
+                        r.horizontal
+                    })
+                .max(r.hmin * e.hoehe_mm * 500.);
+                let h = &a.vergleich[i];
+                w.horizontal(
+                    &a.name,
+                    i / 2,
+                    rho,
+                    bedarf,
+                    h.vorhanden_mm2_m.unwrap_or(0.),
+                    a.belegung.durchmesser[i + 1] * r.durchmesser,
+                    h.d_mm,
+                    a.aktuell && h.vorhanden_mm2_m.is_some() && !a.faelle.is_empty(),
+                );
+            }
+        }
+    }
     pub(crate) fn kennung(&self) -> String {
         hash(&self.quelle)
     }

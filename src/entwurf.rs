@@ -21,6 +21,8 @@ pub struct Stand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuetzenkorb: Option<crate::stuetzenkorb::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spannstahl: Option<crate::spannstahl::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zugband: Option<crate::zugband::Eingabe>,
     #[serde(default)]
     pub blatt: crate::planblatt::Blatt,
@@ -43,6 +45,9 @@ struct Datei {
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
     crate::flaechen::pruefe_zuordnung(&s.flaechen, p)?;
+    if s.spannstahl.as_ref().is_some_and(|v| !v.passt(p)) {
+        return Err("Spannstahlprojekt oder Revision abweichend.".into());
+    }
     if s.zugband.as_ref().is_some_and(|v| !v.passt(p)) {
         return Err("Zugbandprojekt oder Revision abweichend.".into());
     }

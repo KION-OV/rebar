@@ -179,6 +179,10 @@ struct Querschnitt {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Ergebnis {
+    #[serde(skip)]
+    pub(crate) anschluss: [crate::wandanschluss::Spitze; 4],
+    #[serde(skip)]
+    pub(crate) ungesichert: bool,
     pub je_element: BTreeMap<usize, [f64; 4]>,
     pub offen: Vec<String>,
     pub fehler: Vec<String>,
@@ -213,6 +217,8 @@ struct Spitze {
 
 #[derive(Clone, Debug, Default)]
 struct Auswertung {
+    anschluss: [[f64; 2]; 4],
+    ungesichert: bool,
     // Pro Fall, Abschnitt und Lage wird der maßgebende Befund behalten.
     offen: BTreeSet<String>,
     fehler: BTreeSet<String>,
@@ -378,6 +384,8 @@ fn auswerten(
         );
     }
     let mut out = Ergebnis {
+        anschluss: Default::default(),
+        ungesichert: false,
         je_element: BTreeMap::new(),
         offen: vec![],
         fehler: vec![],
@@ -455,7 +463,9 @@ fn auswerten(
                 out.ohne_bedarf.insert(f.element);
             }
             let h = out.je_element.entry(f.element).or_default();
+            out.ungesichert |= a.ungesichert;
             for i in 0..4 {
+                out.anschluss[i].satz(&f.fall, f.element, a.anschluss[i][0], a.anschluss[i][1]);
                 h[i] = h[i].max(a.betrag[i]);
             }
         }

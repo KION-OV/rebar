@@ -10,7 +10,7 @@ use std::path::Path;
 mod ausgabe;
 mod geometrie;
 mod import;
-mod randstahl;
+pub(crate) mod randstahl;
 mod sicht;
 #[cfg(test)]
 mod tests;
@@ -108,6 +108,8 @@ pub struct Feld {
     verformung: Option<crate::plattenverformung::Eingabe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wandabgleich: Option<crate::wandabgleich::Eingabe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wandanschluss: Option<crate::wandanschluss::Eingabe>,
     stahl: String,
     dichte: f64,
     betrachter: String,
@@ -141,6 +143,7 @@ impl Default for Feld {
             randstahl: None,
             verformung: None,
             wandabgleich: None,
+            wandanschluss: None,
             stahl: String::new(),
             dichte: 0.,
             betrachter: String::new(),
@@ -218,7 +221,86 @@ impl Feld {
         if let Some(v) = &self.wandabgleich {
             stand = hash(&("Wandabgleich", &stand, v));
         }
+        if let Some(v) = &self.wandanschluss {
+            stand = hash(&("Wandanschluss", &stand, v));
+        }
         stand
+    }
+    fn anschlussbezug(&self) -> R<crate::wandanschluss::Bezug<'_>> {
+        let b = self.wandbezug()?;
+        let h = self.herkunft.as_ref().ok_or("STRUCT-Wand fehlt.")?;
+        let stoff = self.eingabe.material();
+        Ok(crate::wandanschluss::Bezug {
+            name: b.id,
+            id: b.quell_id,
+            lauf: b.lauf,
+            bericht: b.bericht,
+            snapshot: &h.snapshot,
+            land: b.land,
+            region: b.region,
+            probe: b.probe,
+            dicke: b.h,
+            achsen: b.achsen,
+            ursprung: b.nullpunkt_m,
+            kontur: b.ringe_mm,
+            faelle: self
+                .lasten
+                .iter()
+                .filter(|l| l.art == "ULS_STR")
+                .map(|l| l.fall.clone())
+                .collect(),
+            fck: stoff[0],
+            fyk: stoff[1],
+        })
+    }
+    fn zusatzstaebe(
+        &self,
+        plan: &geometrie::Verlegung,
+        nachweis: Option<&ec2::Ergebnis>,
+    ) -> R<(
+        Option<randstahl::Ergebnis>,
+        Option<crate::wandanschluss::Ergebnis>,
+    )> {
+        let rand = self
+            .randstahl
+            .as_ref()
+            .map(|v| randstahl::rechnen(v, self, plan))
+            .transpose()?;
+        let Some(v) = &self.wandanschluss else {
+            return Ok((rand, None));
+        };
+        let w = self
+            .wandabgleich
+            .as_ref()
+            .ok_or("Anschlüsse benötigen einen aktuellen Wandabgleich.")?;
+        let null = Default::default();
+        let k = crate::wandanschluss::Kontext {
+            b: self.anschlussbezug()?,
+            stahl: &self.eingabe,
+            lagen: ec2::lagen(&self.eingabe, self.dicke_mm)?,
+            grund: Self::wandstaebe(plan),
+            zusatz: rand
+                .as_ref()
+                .map(|q| q.staebe.as_slice())
+                .unwrap_or_default(),
+            haken: w.haken(),
+            dichte: self.dichte,
+            lager: self.lagerlaenge_mm,
+            spannung: nachweis.map(|n| &n.anschluss).unwrap_or(&null),
+            vollstaendig: nachweis.is_some_and(|n| {
+                n.ohne_bedarf.is_empty()
+                    && !n.ungesichert
+                    && n.fehler.is_empty()
+                    && !n.je_element.is_empty()
+            }),
+            zusatz_sigma: self
+                .randstahl
+                .as_ref()
+                .map_or(0., |q| q.anschlussspannung()),
+        };
+        let a = crate::wandanschluss::rechnen(v, &k)?;
+        let neu = randstahl::anschliessen(self, self.randstahl.as_ref(), rand, &a)?;
+        Ok((Some(neu), Some(a)))
     }
     fn wandbezug(&self) -> R<crate::wandabgleich::Bezug<'_>> {
         let h = self
@@ -267,6 +349,17 @@ impl Feld {
         deckung_geprueft: bool,
         bedarf: &BTreeMap<usize, [f64; 4]>,
     ) -> R<crate::wandabgleich::Ergebnis> {
+        self.wandpruefung_mit(v, plan, rand, deckung_geprueft, bedarf, None)
+    }
+    fn wandpruefung_mit(
+        &self,
+        v: &crate::wandabgleich::Eingabe,
+        plan: &geometrie::Verlegung,
+        rand: Option<&randstahl::Ergebnis>,
+        deckung_geprueft: bool,
+        bedarf: &BTreeMap<usize, [f64; 4]>,
+        anschluss: Option<&crate::wandanschluss::Ergebnis>,
+    ) -> R<crate::wandabgleich::Ergebnis> {
         let lagen = ec2::lagen(&self.eingabe, self.dicke_mm)?;
         let (ersatzbreite, kanten) = if rand.is_some() {
             self.randstahl
@@ -277,6 +370,7 @@ impl Feld {
             Default::default()
         };
         let k = crate::wandabgleich::Ausfuehrung {
+            anschluss,
             h: self.dicke_mm,
             lagen,
             abstand: plan.abstand_mm,
@@ -289,7 +383,21 @@ impl Feld {
             rand_mm: self.eingabe.rand_mm,
             licht: lagen.map(|l| self.eingabe.min_licht_fuer_mm(l[0])),
             staebe: Self::wandstaebe(plan),
-            kanten,
+            kanten: anschluss
+                .map(|a| {
+                    a.raender
+                        .iter()
+                        .map(|r| crate::wandabgleich::Kante {
+                            ring: r.ring,
+                            kante: r.kante,
+                            art: r.art.clone(),
+                            beleg: r.beleg.clone(),
+                            teilung: r.teilung_mm,
+                            as_seite: r.as_mm2,
+                        })
+                        .collect()
+                })
+                .unwrap_or(kanten),
             ersatzbreite,
             zusatz: rand
                 .map(|r| {
@@ -405,6 +513,9 @@ impl Feld {
             .collect()
     }
     fn bezug(&self, p: &Plan) -> R<()> {
+        if let Some(a) = &self.wandanschluss {
+            a.bindung(p, &self.anschlussbezug()?)?;
+        }
         if let Some(h) = &self.herkunft {
             let b = &p.bezug;
             let aktuell =
@@ -540,11 +651,7 @@ impl Feld {
             }
             None
         };
-        let randstahl = self
-            .randstahl
-            .as_ref()
-            .map(|q| randstahl::rechnen(q, self, &plan))
-            .transpose()?;
+        let (randstahl, mut wandanschluss) = self.zusatzstaebe(&plan, Some(&nachweis))?;
         if let Some(e) = &randstahl {
             offen.extend(e.offen.iter().cloned())
         }
@@ -568,8 +675,18 @@ impl Feld {
             let geprueft = deckung
                 .as_ref()
                 .is_some_and(|s| s.offen.is_empty() && s.fehler.is_empty());
-            let q =
-                self.wandpruefung(v, &plan, randstahl.as_ref(), geprueft, &nachweis.je_element)?;
+            let q = self.wandpruefung_mit(
+                v,
+                &plan,
+                randstahl.as_ref(),
+                geprueft,
+                &nachweis.je_element,
+                wandanschluss.as_ref(),
+            )?;
+            if let Some(a) = &mut wandanschluss {
+                v.horizontal(&q, a);
+                offen.extend(a.offen.iter().cloned());
+            }
             offen.extend(q.offen.iter().cloned());
             Some(q)
         } else {
@@ -612,6 +729,7 @@ impl Feld {
             randstahl,
             verformung,
             wandabgleich,
+            wandanschluss,
             offen,
         })
     }
@@ -662,6 +780,8 @@ struct Ergebnis {
     verformung: Option<crate::plattenverformung::Ergebnis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     wandabgleich: Option<crate::wandabgleich::Ergebnis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wandanschluss: Option<crate::wandanschluss::Ergebnis>,
     offen: Vec<String>,
 }
 impl Ergebnis {
@@ -688,10 +808,15 @@ impl Ergebnis {
             + self.randstahl.as_ref().map_or(0, |v| v.fehler.len())
             + self.verformung.as_ref().map_or(0, |v| v.fehler.len())
             + self.wandabgleich.as_ref().map_or(0, |v| v.fehler.len())
+            + self.wandanschluss.as_ref().map_or(0, |v| v.fehler.len())
     }
     fn hinweise(&self) -> impl Iterator<Item = &String> {
         self.offen.iter().filter(|v| {
             !self.nachweis.offen.contains(v)
+                && !self
+                    .wandanschluss
+                    .as_ref()
+                    .is_some_and(|q| q.offen.contains(v))
                 && !self.randstahl.as_ref().is_some_and(|s| s.offen.contains(v))
                 && !self
                     .wandabgleich

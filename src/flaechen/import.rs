@@ -24,6 +24,28 @@ struct Fall {
     art: String,
     anteile: Vec<(usize, f64)>,
 }
+fn fremder_baustoff(r: &Value, teil: &Value, id: &str) -> bool {
+    teil["materialSystem"].as_str().is_some_and(|s| {
+        matches!(
+            s.to_ascii_uppercase().as_str(),
+            "CLT" | "TIMBER" | "MASONRY" | "STEEL" | "ALUMINIUM"
+        )
+    }) || r["system"]["schichtplatten"].get(id).is_some()
+        || !teil["orthotropicStiffness"].is_null()
+        || [
+            ("timberWallDesign", "walls"),
+            ("timberCltDesign", "members"),
+            ("timberCltDesign", "panels"),
+            ("masonryDesign", "walls"),
+        ]
+        .iter()
+        .any(|&(fach, werte)| {
+            r[fach][werte]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|b| b["memberId"] == id))
+        })
+}
+
 pub struct Bericht {
     pub felder: Vec<Feld>,
     pub offen: Vec<String>,
@@ -177,6 +199,10 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
             offen.push(format!("{id} · {grund}"));
             continue;
         }
+        if fremder_baustoff(r, teil, id) {
+            offen.push(format!("{id} · Fachnachweis eines anderen Baustoffs oder orthotroper Querschnitt. Keine Übernahme als Stahlbeton."));
+            continue;
+        }
         let quelle = text(teil, "sourceId")?;
         if !quelle_vorhanden(p, quelle) {
             offen.push(format!(
@@ -233,6 +259,27 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
         }
         let dicke: f64 = wert(&teil["thicknessM"], "Dicke")?;
         let material = text(teil, "material")?;
+        let stoff = material.to_lowercase();
+        if [
+            "brettsperrholz",
+            "holztafel",
+            "holzrahmen",
+            "mauerwerk",
+            "aluminium",
+            "stahlblech",
+        ]
+        .iter()
+        .any(|k| stoff.contains(k))
+            || matches!(
+                stoff.split_whitespace().next(),
+                Some("clt" | "bsp" | "holz" | "timber" | "ziegel" | "stahl")
+            )
+        {
+            offen.push(format!(
+                "{id} · Werkstoff {material} passt nicht zu einer Stahlbetonfläche."
+            ));
+            continue;
+        }
         let mut teile = liste(&r["system"], "teile")?
             .iter()
             .filter(|v| v["id"] == id);
@@ -438,4 +485,20 @@ pub(super) fn lesen(bytes: &[u8], p: &Plan) -> R<Bericht> {
         ));
     }
     Ok(Bericht { felder, offen })
+}
+
+#[test]
+fn holz_schale_ohne_manuellen_sperrvermerk() {
+    use serde_json::json;
+    for (r, teil) in [
+        (json!({}), json!({"materialSystem":"CLT"})),
+        (json!({"system":{"schichtplatten":{"A":{}}}}), json!({})),
+        (
+            json!({"timberWallDesign":{"walls":[{"memberId":"A"}]}}),
+            json!({}),
+        ),
+    ] {
+        assert!(fremder_baustoff(&r, &teil, "A"));
+        assert!(!fremder_baustoff(&r, &json!({}), "B"));
+    }
 }

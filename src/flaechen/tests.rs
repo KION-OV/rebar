@@ -2,6 +2,144 @@ use super::*;
 use std::sync::atomic::AtomicBool;
 
 #[test]
+fn wandanschluss_wandbericht_und_biegeliste() {
+    use crate::wandabgleich::tests as w;
+    use crate::wandanschluss::tests as wa;
+    let Some(wurzel) = std::env::var_os("REBAR_WANDANSCHLUSS_ORDNER") else {
+        return;
+    };
+    for land in ["DE", "AT"] {
+        let dir = Path::new(&wurzel).join(land);
+        let p = Plan::oeffnen(&dir.join("Wand.kplan"), &AtomicBool::new(false)).unwrap();
+        let mut stand =
+            crate::entwurf::lesen(&dir.join("REBAR").join("Bewehrung.json"), &p).unwrap();
+        let f = &mut stand.flaechen[0];
+        let vor = serde_json::to_value(f.rechnen().unwrap()).unwrap();
+        let alt: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.join("REBAR").join("Flaechenplan.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            vor == alt["members"][0]["result"],
+            "Abweichung im alten Entwurf"
+        );
+        f.eingabe.stab_mm = [14.; 4];
+        f.eingabe.teilung_mm = [126., 150., 126., 150.];
+        f.eingabe.deckung_mm = [58.; 2];
+        f.eingabe.rand_mm = 55.;
+        f.eingabe.wand_teststand(f.dicke_mm);
+        let (plan, _) = f.vorbereiten().unwrap();
+        w::haken(
+            f.wandabgleich.as_mut().unwrap(),
+            Feld::wandstaebe(&plan),
+            &f.ringe_mm,
+            f.eingabe.aussen_y,
+        );
+        f.randstahl = Some(randstahl::pruefeingabe(&f, &plan));
+        f.wandanschluss = Some(wa::vorgabe(&f.anschlussbezug().unwrap()));
+        let (rand, _) = f.zusatzstaebe(&plan, None).unwrap();
+        let g = geometrie::deckung(f, &plan, rand.as_ref()).unwrap();
+        f.deckung = Some(g.beispiel(&f.land, &f.region, &f.id));
+        f.bestaetigt = f.stand();
+        let e = f.rechnen().unwrap();
+        let a = e.wandanschluss.as_ref().unwrap();
+        let r = e.randstahl.as_ref().unwrap();
+        let wand = e.wandabgleich.as_ref().unwrap();
+        let d = e.deckung.as_ref().unwrap();
+        println!("{land} · {} Enden, {} Schenkel, {} Haken, {} Positionen, {:.3} kg, {} offen · Fehler {:?} {:?} {:?} {:?} {:?}",a.enden.len(),a.stoss.len(),a.quer.len(),a.positionen.len(),a.kg,e.offen.len(),a.fehler,r.fehler,wand.fehler,d.fehler,e.nachweis.fehler);
+        assert!(a.fehler.is_empty(), "{land} · {:?}", a.fehler);
+        assert!(r.fehler.is_empty(), "{land} · {:?}", r.fehler);
+        assert!(wand.fehler.is_empty(), "{land} · {:?}", wand.fehler);
+        assert!(d.fehler.is_empty(), "{land} · {:?}", d.fehler);
+        assert!(
+            e.nachweis.fehler.is_empty(),
+            "{land} · {:?}",
+            e.nachweis.fehler
+        );
+        assert_eq!(e.fehlerzahl(), 0);
+        assert!(
+            a.enden_geprueft == [true; 4] && a.haken_geprueft,
+            "{land} · {:?}",
+            a.offen
+        );
+        assert_eq!(a.enden.len(), e.plan.staebe.len() * 2);
+        assert_eq!(a.quer.len(), 32);
+        assert!(a.stoss.len() >= 40 && a.stoss.len() % 2 == 0);
+        assert!(crate::wandanschluss::tests::paare(a));
+        assert_eq!(a.horizontal.len(), 6);
+        assert!(
+            a.offen.iter().all(|t| !t.contains("horizontal")),
+            "{:?}",
+            a.offen
+        );
+        assert!(
+            wand.offen
+                .iter()
+                .all(|t| !t.contains("Haken sind Verbindungspositionen")
+                    && !t.contains("Endbereiche innerhalb")
+                    && !t.contains("Querbedarf")),
+            "{:?}",
+            wand.offen
+        );
+        assert!(a.offen.iter().any(|t| t.contains("Stabwerk")));
+        let mut konflikt = f.clone();
+        wa::konflikt(konflikt.wandanschluss.as_mut().unwrap());
+        assert_ne!(konflikt.stand(), konflikt.bestaetigt);
+        assert!(konflikt
+            .zusatzstaebe(&plan, None)
+            .err()
+            .unwrap()
+            .contains("Haken"));
+        let mut kurz = f.clone();
+        wa::kurz(kurz.wandanschluss.as_mut().unwrap());
+        let fehler = kurz.zusatzstaebe(&plan, None).unwrap().1.unwrap();
+        assert!(
+            !fehler.enden_geprueft[0] && fehler.fehler.iter().any(|q| q.contains("Verankerung"))
+        );
+        if std::env::var_os("REBAR_WANDANSCHLUSS_NUR_PRUEFEN").is_some() {
+            continue;
+        }
+        let aus = dir.join("Anschluesse");
+        std::fs::create_dir_all(&aus).unwrap();
+        let datei = aus.join("Bewehrung.json");
+        if !datei.exists() {
+            crate::entwurf::speichern(&datei, &p, &stand).unwrap();
+        }
+        let neu = crate::entwurf::lesen(&datei, &p).unwrap();
+        assert_eq!(stand, neu);
+        let f = &neu.flaechen[0];
+        let e = f.rechnen().unwrap();
+        for ext in ["html", "json", "dxf", "csv"] {
+            let dst = aus.join(format!("Flaechenplan.{ext}"));
+            if !dst.exists() {
+                ausgabe::speichern(&dst, &p, &[(f, &e)]).unwrap();
+            }
+        }
+        let html = std::fs::read_to_string(aus.join("Flaechenplan.html")).unwrap();
+        assert!(
+            html.contains("Wandanschlüsse und Biegeliste")
+                && html.contains("Übergreifungen der Steckbügel")
+                && html.contains("Biegeformen")
+                && !html.contains("NaN")
+        );
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(aus.join("Flaechenplan.json")).unwrap()).unwrap();
+        assert_eq!(
+            doc["members"][0]["result"],
+            serde_json::to_value(&e).unwrap()
+        );
+        let csv = std::fs::read_to_string(aus.join("Flaechenplan.csv")).unwrap();
+        assert_eq!(csv.lines().count(), e.anzahl() + 1);
+        assert_eq!(csv.matches("S-Haken").count(), 32);
+        let dxf = std::fs::read_to_string(aus.join("Flaechenplan.dxf")).unwrap();
+        assert!(dxf.ends_with("EOF\r\n"));
+        for pos in &e.wandanschluss.as_ref().unwrap().positionen {
+            assert!(dxf.contains(&format!("_ZUSATZ_P{}\r\n", pos.pos)));
+        }
+    }
+}
+
+#[test]
 fn wandabgleich_struktur_und_ruecklesen() {
     use crate::wandabgleich::tests as wa;
     use serde_json::{json, Value};

@@ -232,6 +232,115 @@ impl Detail {
     }
 }
 impl Eingabe {
+    /// Für den Wandanschluss werden nur bestätigte, neu berechnete
+    /// FEM-Modelle desselben PLAN-Schnappschusses berücksichtigt.
+    pub(crate) fn wandmodelle(
+        &self,
+        p: &Plan,
+        w: &crate::wandanschluss::Bezug<'_>,
+    ) -> R<Vec<String>> {
+        let b = self.daten(p)?;
+        let t = &self.quelle["strutTieDesign"];
+        let pr = &t["planReference"];
+        check(
+            !p.eigen()
+                && !w.probe
+                && !b.probe
+                && b.land == w.land
+                && b.region == w.region
+                && pr["snapshotHash"] == w.snapshot
+                && pr["country"] == w.land
+                && pr["region"] == w.region
+                && pr["generation"] == 1
+                && pr["run"] == w.lauf
+                && self.quelle["run"] == w.lauf
+                && self.quelle["syntheticAssumptions"] == false,
+            "D-Bereich benötigt denselben realen Lauf, das gleiche Land und denselben PLAN-Stand.",
+        )?;
+        let mut liste = vec![];
+        for (i, m) in b
+            .modelle
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.bauteil == w.id)
+        {
+            let d = &self.details[i];
+            let v = &t["models"][i];
+            check(
+                m.fem
+                    && !m.konsole
+                    && d.stand == d.schluessel(&self.pruefwert)
+                    && m.fachlich
+                    && nah(m.fck, w.fck)
+                    && nah(m.fyk, w.fyk)
+                    && nah(m.dicke, w.dicke)
+                    && nah(sk(m.x, w.achsen[0]), 1.)
+                    && nah(sk(m.y, w.achsen[1]), 1.)
+                    && nah(sk(diff(m.null, w.ursprung), w.achsen[2]), 0.),
+                "Wandbezug, örtliche Achsen, Werkstoff oder Bestätigung des Zugbandmodells fehlen.",
+            )?;
+            let faelle = import::arr(&v["cases"])?;
+            check(
+                faelle.iter().all(|x| x["check"]["criteriaMet"] == true)
+                    && faelle
+                        .iter()
+                        .filter_map(|x| x["case"].as_str().map(str::to_owned))
+                        .collect::<BTreeSet<_>>()
+                        == w.faelle,
+                "Nicht alle STR-Fälle im Stabwerk erfüllt.",
+            )?;
+            check(
+                m.oeffnungen.len() + 1 == w.kontur.len(),
+                "Zahl der Öffnungen zwischen Wand und Stabwerk verschieden.",
+            )?;
+            let u = diff(m.null, w.ursprung);
+            let delta = [sk(u, m.x), sk(u, m.y)];
+            let mut benutzt = BTreeSet::new();
+            for ring in w.kontur.iter().skip(1) {
+                let mut h = [
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for p in ring {
+                    for j in 0..2 {
+                        let x = p[j] * 1e-3 - delta[j];
+                        h[2 * j] = h[2 * j].min(x);
+                        h[2 * j + 1] = h[2 * j + 1].max(x);
+                    }
+                }
+                check(
+                    ring.len() == 4
+                        && ring.iter().all(|p| {
+                            (0..2).all(|j| {
+                                [h[j * 2], h[j * 2 + 1]]
+                                    .into_iter()
+                                    .any(|v| nah(v, p[j] * 1e-3 - delta[j]))
+                            })
+                        })
+                        && m.oeffnungen.iter().enumerate().any(|(i, f)| {
+                            f.iter().zip(h).all(|(a, b)| nah(*a, b)) && benutzt.insert(i)
+                        }),
+                    "Öffnungspositionen des Stabwerks stimmen nicht mit der Wand überein.",
+                )?;
+            }
+            let e = rechnen::rechnen(self, &b, i)?;
+            check(
+                e.fehler.is_empty() && !e.staebe.is_empty(),
+                "Das zugehörige Zugbanddetail hat Fehler oder keine realen Stäbe.",
+            )?;
+            liste.push(format!(
+                "{} · {} STR-Fälle · {} Stäbe · verbleibende Punkte {}",
+                m.name,
+                faelle.len(),
+                e.staebe.len(),
+                e.offen.iter().cloned().collect::<Vec<_>>().join(" / ")
+            ));
+        }
+        check(!liste.is_empty(), "Kein D-Bereich für das PLAN-Wandobjekt.")?;
+        Ok(liste)
+    }
     fn daten(&self, p: &Plan) -> R<Basis> {
         check(
             self.plan.as_ref() == Some(&p.bezug)

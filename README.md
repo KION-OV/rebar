@@ -8,6 +8,10 @@ Unter [Stützen](docs/Stuetzenkorb.md) einen bestätigten STRUCT-Stand importier
 
 Die [Querkraft- und Torsionsprüfung](docs/Korbquer.md) verwendet die tatsächlichen Bügel und die gemeinsamen Schnittgrößen jeder Stütze.
 
+Für [Spannstahl und Ankerzonen](docs/Spannstahl.md) den STRUCT-Spannbetonbericht einlesen und die Verankerung, Spaltzugbewehrung und Spanngliedführung gemeinsam prüfen.
+
+Die [Wandanschlüsse](docs/Wandanschluss.md) ergänzen die Verlegung um Steckbügel, S-Haken, Eckstäbe und Diagonalen.
+
 Für [Zugbänder und Knoten](docs/Zugband.md) das durchgerechnete Stabwerk aus STRUCT einlesen und die Bewehrung an Konsolen und Stürzen verlegen. Der Zugbandplan enthält Ansichten, Masse und Positionslisten.
 
 Für den [Wandabgleich](docs/Wandabgleich.md) die Schale aus dem STRUCT-Gesamtmodell importieren und den Wandabschnitt wählen. REBAR prüft die horizontalen und vertikalen Stäbe beider Seiten, die Ausschnitte an Öffnungen und die Querabstützung.

@@ -34,12 +34,14 @@ mod projekt;
 mod rechenlauf;
 mod schnittkraft;
 mod schubfuge;
+mod spannstahl;
 mod stossbereich;
 mod stuetzenkorb;
 mod verbund;
 mod verlegung;
 mod vermassung;
 mod wandabgleich;
+mod wandanschluss;
 mod zugband;
 
 use eframe::egui;
@@ -56,6 +58,7 @@ fn main() -> Result<(), String> {
     let mut flaechenplan = None;
     let mut fundamentplan = None;
     let mut zugbandplan = None;
+    let mut spannplan = None;
     let mut stuetzenplan = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
@@ -77,6 +80,12 @@ fn main() -> Result<(), String> {
             Some("--fundamentplan") if fundamentplan.is_none() => {
                 fundamentplan = Some(PathBuf::from(
                     args.next().ok_or("Dateiname mit .html oder .json fehlt.")?,
+                ));
+            }
+            Some("--spannplan") if spannplan.is_none() => {
+                spannplan = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("Dateiname mit .html, .dxf, .json oder .csv fehlt.")?,
                 ));
             }
             Some("--zugbandplan") if zugbandplan.is_none() => {
@@ -114,7 +123,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--zugbandplan Ausgabe.html|.json|.csv|.dxf] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--spannplan Ausgabe.html|.json|.csv|.dxf] [--zugbandplan Ausgabe.html|.json|.csv|.dxf] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -153,6 +162,31 @@ fn main() -> Result<(), String> {
             return Err("--entwurf erfordert eine PLAN-Datei.".into());
         }
         stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
+    if let Some(path) = spannplan {
+        if zugbandplan.is_some()
+            || stuetzenplan.is_some()
+            || ausgabe.is_some()
+            || fundamentplan.is_some()
+            || flaechenplan.is_some()
+            || pruefen
+            || bild.is_some()
+        {
+            return Err("Spannplan als eigenen Auftrag starten.".into());
+        }
+        let s = stand
+            .as_ref()
+            .ok_or("Einen gespeicherten Spannentwurf laden.")?;
+        s.fach.aktuell(&quelle)?;
+        spannstahl::ausgeben(
+            &path,
+            &quelle,
+            s.spannstahl
+                .as_ref()
+                .ok_or("In diesem Entwurf sind keine Spannglieder vorhanden.")?,
+        )?;
+        println!("Spannplan gespeichert · {}", path.display());
+        return Ok(());
     }
     if let Some(path) = zugbandplan {
         if stuetzenplan.is_some()

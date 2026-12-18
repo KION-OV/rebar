@@ -42,6 +42,9 @@ struct Kante {
     as_seite: f64,
 }
 impl Eingabe {
+    pub(super) fn anschlussspannung(&self) -> f64 {
+        self.sigma
+    }
     pub(super) fn wanddetails(&self) -> (f64, Vec<crate::wandabgleich::Kante>) {
         (
             self.streifen,
@@ -77,7 +80,7 @@ struct Gruppe {
     raster: f64,
 }
 #[derive(Clone, Debug, Serialize)]
-pub(super) struct Stab {
+pub(crate) struct Stab {
     pub pos: usize,
     pub form: String,
     pub bezug: String,
@@ -760,6 +763,76 @@ pub(super) fn rechnen(v: &Eingabe, feld: &Feld, plan: &geometrie::Verlegung) -> 
         "Randdetails nach Änderung erneut prüfen und bestätigen.",
     )?;
     berechnen(v, feld, plan)
+}
+/// Nach der räumlichen Verlegung den Randnachweis mit allen Positionen
+/// wiederholen. Die eigenständige Randstahlberechnung bleibt unverändert.
+pub(super) fn anschliessen(
+    f: &Feld,
+    v: Option<&Eingabe>,
+    alt: Option<Ergebnis>,
+    a: &crate::wandanschluss::Ergebnis,
+) -> R<Ergebnis> {
+    let mut daten = v.cloned().unwrap_or_default();
+    let mut e = alt.unwrap_or_else(|| Ergebnis {
+        ringe: f.grundriss(),
+        ..Default::default()
+    });
+    if v.is_none() {
+        if e.ringe.len() > 1 {
+            return Err(
+                "Zuerst die parallelen Ersatzstäbe der Öffnung im Bereich Randbewehrung anordnen."
+                    .into(),
+            );
+        }
+        daten.streifen = a
+            .raender
+            .iter()
+            .map(|q| q.laenge_mm)
+            .fold(f.dicke_mm, f64::max);
+    }
+    for r in &a.raender {
+        if let Some(t) = daten
+            .kanten
+            .iter()
+            .find(|t| t.ring == r.ring && t.nr == r.kante)
+        {
+            pruefe(t.art==r.art&&(r.art!=FREI||(r.teilung_mm<=t.teilung+EPS&&r.as_mm2+EPS>=t.as_seite)),
+                "Wandanschluss widerspricht der Randbedingung, Bewehrungsfläche oder Teilung im Randstahl.")?;
+        }
+    }
+    daten.kanten = a
+        .raender
+        .iter()
+        .map(|r| Kante {
+            ring: r.ring,
+            nr: r.kante,
+            art: r.art.clone(),
+            beleg: r.beleg.clone(),
+            teilung: r.teilung_mm,
+            as_seite: r.as_mm2,
+        })
+        .collect();
+    let mut neu = Ergebnis {
+        ringe: std::mem::take(&mut e.ringe),
+        staebe: std::mem::take(&mut e.staebe),
+        kg: e.kg + a.kg,
+        ..Default::default()
+    };
+    if let Some(h) = e.hinweise.first() {
+        neu.hinweise.push(h.clone());
+    }
+    neu.staebe.extend(a.staebe.iter().cloned());
+    ersatz(&daten, f, ec2::lagen(&f.eingabe, f.dicke_mm)?, &mut neu)?;
+    rand(&daten, f, &mut neu)?;
+    if f.lagerlaenge_mm.is_none() {
+        neu.offen.push("Lieferlänge nicht festgelegt.".into());
+    }
+    if f.land == "AT" {
+        neu.offen.push("ÖNORM · Nationale Rand-, Eck- und Verankerungsregeln anhand der belegten Ausgabe prüfen.".into());
+    }
+    neu.offen.push("Wand · Fundament- und Deckenanschlüsse sowie räumliche Schließung außerhalb der dargestellten Wand prüfen.".into());
+    neu.offen.push("Spaltzug, örtliche Krafteinleitung, Betonierfolge und Montagereihenfolge am Bauwerk belegen.".into());
+    Ok(neu)
 }
 #[cfg(test)]
 mod tests;
