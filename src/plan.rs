@@ -114,6 +114,7 @@ impl Koerper {
     }
 }
 pub struct Plan {
+    pub modell: Option<String>,
     pub koerper: Vec<Koerper>,
     pub pfad: Option<std::path::PathBuf>,
     pub revision_id: String,
@@ -126,6 +127,8 @@ pub struct Plan {
 }
 #[derive(Deserialize)]
 struct Header {
+    #[serde(rename = "modelId", default)]
+    modell: Option<String>,
     book: Book,
     other: Option<Vec<Eintrag>>,
     levels: Vec<Vec<u32>>,
@@ -204,6 +207,7 @@ impl Plan {
     }
     pub fn lokal(id: String) -> Self {
         Self {
+            modell: None,
             pfad: None,
             revision_id: "lokal".into(),
             name: "Eigenes Projekt".into(),
@@ -303,6 +307,7 @@ impl Plan {
             name: "Campus Lindenhof".into(),
             pfad: None,
             revision_id: d["base"]["revisionId"].as_str().unwrap().into(),
+            modell: None,
             bezug: Bezug {
                 projekt_id: d["base"]["projectId"].as_str().unwrap().into(),
                 revision: d["base"]["revisionId"].as_str().unwrap().into(),
@@ -494,6 +499,7 @@ impl Plan {
         Ok(Self {
             koerper,
             pfad: Some(path.to_owned()),
+            modell: h.modell,
             revision_id: meta.revision.clone(),
             name: meta.project,
             bezug: Bezug {

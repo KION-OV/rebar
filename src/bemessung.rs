@@ -10,6 +10,9 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 mod lager;
+mod langzeit;
+mod zwang;
+pub(crate) use langzeit::diagramm;
 mod schnitt;
 type R<T> = Result<T, String>;
 const ART: [&str; 9] = [
@@ -98,6 +101,12 @@ pub struct Eingabe {
     manuell: Vec<Last>,
     alt: String,
     verformung: Vec<Biegung>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    zeit: Option<langzeit::Plan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    haftung: Option<langzeit::Haftung>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    zwang: Option<zwang::Plan>,
     anschluss: String,
     lager: [lager::Ende; 2],
 }
@@ -294,6 +303,9 @@ impl Eingabe {
         for &(gruppe, werte) in GRUPPEN {
             ui.collapsing(gruppe, |ui| {
                 for &(key, label) in werte {
+                    if key == "rissmin" && self.zwang.is_some() {
+                        continue;
+                    }
                     zeile(ui, label, self.stoff.entry(key.into()).or_default())
                 }
             });
@@ -368,7 +380,9 @@ impl Eingabe {
         if ui.button("+ Manuelle Einwirkung").clicked() {
             self.manuell.push(Last::default())
         }
-        ui.collapsing("7.4.3 · Verformung aus belegten Zuständen", |ui| {
+        langzeit::dialog(self, ui, f, bl);
+        zwang::dialog(self, ui, f, bl);
+        ui.collapsing("7.4.3 · Externe Verformungswerte zum Vergleich", |ui| {
             let mut weg = None;
             for (i, m) in self.verformung.iter_mut().enumerate() {
                 ui.push_id(("w", i), |ui| {
@@ -584,6 +598,11 @@ impl Eingabe {
  }
  }
  }
+                if self.aktiv{
+ if self.zwang.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 7.3.2 · Stand ")){teil.fehler("EC2 · Erstrissnachweis unvollständig. Eingaben und Stand prüfen.".into())}
+ if self.zeit.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 7.4.3 · Verlauf")){teil.fehler("EC2 · Langzeitrechnung unvollständig. Eingaben und Stand prüfen.".into())}
+ if self.haftung.is_some()&&!teil.vergleich.iter().any(|t|t.starts_with("EC2 · 8.4.2 ·")){teil.fehler("EC2 · Verbundprüfung unvollständig.".into())}
+ }
                 *cache = Some((key, teil));
             }
             if let Some((_, teil)) = cache {
@@ -646,6 +665,9 @@ impl Eingabe {
             let werte = keys
                 .iter()
                 .filter_map(|(k, l)| {
+                    if *k == "rissmin" && self.zwang.is_some() {
+                        return None;
+                    }
                     self.stoff
                         .get(*k)
                         .filter(|s| !s.trim().is_empty())
@@ -675,6 +697,9 @@ impl Eingabe {
                 continue;
             }
             for &(key, label) in keys {
+                if key == "rissmin" && self.zwang.is_some() {
+                    continue;
+                }
                 if self.n(key).is_err() {
                     b.fehlt(&format!("EC2 · {g} · {label} eingeben"))
                 }
@@ -722,9 +747,9 @@ impl Eingabe {
         if self.anschluss.trim().is_empty() {
             b.fehlt("EC2 · Druckgurt, Verankerung und Bügelschluss belegen")
         }
-        b.fehlt("EC2 · Vollständigkeit von Lastfällen, Zwischenstationen, Auflager- und Diskontinuitätsbereichen fachlich prüfen");
+        b.fehlt(&format!("EC2 · Vollständigkeit von Lastfällen, Zwischenstationen, Auflager- und Diskontinuitätsbereichen fachlich prüfen{}",if self.zwang.is_none(){zwang::ALT}else{""}));
         let mut w = Werte::default();
-        if self.verformung.is_empty() {
+        if self.verformung.is_empty() && self.zeit.is_none() {
             b.fehlt("EC2 · Verformung und Langzeitwirkung")
         }
         for m in &self.verformung {
@@ -738,6 +763,13 @@ impl Eingabe {
                 }
                 Err(e) => b.fehlt(&e),
             }
+        }
+        if bl.land == "DE"
+            && (self.n("kt").is_ok_and(|v| (v - 0.4).abs() > 1e-7)
+                || matches!((self.n("fct"),self.n("fctm")),(Ok(a),Ok(b)) if a>b+1e-6))
+        {
+            b.fehler("DE · 7.3.4 · Regelansatz kt = 0,4 und Zugfestigkeit ohne 3-MPa-Mindestwert prüfen. Sonderansatz separat belegen.".into());
+            return;
         }
         if bl.land == "DE"
             && saetze
@@ -763,6 +795,21 @@ impl Eingabe {
                 (self.n("gc"), self.n("gs"), self.n("acc"), self.n("fyk"))
             {
                 b.notiz(format!("EC2 · Normalbeton · fcd = αcc × fck / γc = {} MPa · fyd = fyk / γs = {} MPa · Parabel-Rechteck 2 / 3,5 ‰ · Stahl horizontal · Zustand II ohne Betonzug",dez(acc*fc/gc),dez(fy/gs)));
+            }
+        }
+        if let Some(p) = &self.zwang {
+            if let Err(m) = p.pruefen(self, bl, f, &l, b) {
+                b.fehler(format!("EC2 · 7.3.2 · {m}"))
+            }
+        }
+        if let Some(h) = &self.haftung {
+            if let Err(msg) = h.pruefen(self, bl, f, &l, b) {
+                b.fehler(format!("EC2 · Verbund · {msg}"))
+            }
+        }
+        if let Some(t) = &self.zeit {
+            if let Err(msg) = t.rechnen(self, bl, f, &l, &saetze, b) {
+                b.fehler(format!("EC2 · Langzeit · {msg}"))
             }
         }
         let saetze = lager::kritisch(self, f, v, z, &l, saetze, b, &mut w, bl);
@@ -981,7 +1028,7 @@ mod tests {
             if !plan.exists() {
                 ausgabe::speichern(&plan, &p, &neu, false, false).unwrap()
             }
-            assert_eq!(std::fs::read_to_string(plan).unwrap(), html);
+            crate::bemessung::zwang::altvergleich(&std::fs::read_to_string(plan).unwrap(), &html);
         }
     }
 }

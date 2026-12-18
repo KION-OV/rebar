@@ -111,6 +111,9 @@ impl Lauf {
         {
             return Err("STRUCT · Tragteil nicht eindeutig oder Modell/Snapshot abweichend. Einen mit PLAN verknüpften Bericht verwenden.".into());
         }
+        if !m["steelSection"].is_null() {
+            return Err(format!("STRUCT · {id} ist ein Stahlprofil (steelSection). Für die Bewehrung einen Stahlbetonträger mit Rechteckquerschnitt wählen."));
+        }
         if !m["curveM"].is_null()
             || m["axisM"].as_array().is_none_or(|a| a.len() != 2)
             || m["designApproved"] != false
@@ -402,6 +405,9 @@ mod tests {
         let r = json!({"fixtureOnly":false,"source":b,"reviewed":true,"designApproved":false,"units":{"forces":"kN","moments":"kNm","axes":"XYZ","endForces":"A/B local N Vy Vz Mt My Mz"},"run":run,"cases":["G"],"results":[{"enden":[[1,2,3,4,5,6,7,8,9,10,11,12]]}],"bars":[[0,1,1,1,"T"]],"objectResults":[{"objectId":"T","role":"Tragend","sourceRevision":b.revision,"barIndices":[0],"run":run,"designApproved":false}],"memberResults":[{"memberId":"T","projectId":b.projekt_id,"modelId":"M","snapshotHash":snap,"revisionId":b.revision,"axisM":[[0,0,2.4],[6,0,2.4]],"offsetM":[0,0,0.12],"sectionM":[0.3,0.55],"elementIndices":[0],"run":run,"designApproved":false}]});
         let read = |v: &Value| Lauf::lesen(&serde_json::to_vec(v).unwrap(), &p, "T", "M");
         let l = read(&r).unwrap();
+        let mut stahl = r.clone();
+        stahl["memberResults"][0]["steelSection"] = json!({"profile":"IPE 300"});
+        assert!(read(&stahl).unwrap_err().contains("Stahlprofil"));
         let mut m = r.clone();
         m["pointsM"] = json!([[0.01, -0.02, 2.52], [6.01, -0.02, 2.52]]);
         m["memberResults"][0]["offsetM"] = json!([0.01, -0.02, 0.12]);

@@ -14,6 +14,8 @@ const LIMIT: u64 = 16 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Stand {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flaechen: Vec<crate::flaechen::Feld>,
     #[serde(default)]
     pub blatt: crate::planblatt::Blatt,
     #[serde(default)]
@@ -34,6 +36,7 @@ struct Datei {
     entwurf: Stand,
 }
 fn pruefen(p: &Plan, s: &Stand) -> Result<(), String> {
+    crate::flaechen::pruefe_zuordnung(&s.flaechen, p)?;
     if s.notiz.len() > 60_000 || s.vorschlag.as_ref().is_some_and(|s| s.len() > 60_000) {
         return Err("Der Text umfasst mehr als 60.000 Bytes.".into());
     }

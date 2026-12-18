@@ -1,0 +1,194 @@
+use super::*;
+use std::sync::atomic::AtomicBool;
+
+fn beispiel() -> Feld {
+    let mut f = Feld {
+        id: "P-01".into(),
+        land: "DE".into(),
+        region: "Bayern".into(),
+        grundlage: "Synthetische Prüfung, nur Softwarevergleich".into(),
+        quelle: "Manueller Bezug auf die ganze Fläche".into(),
+        betrachter: "Test".into(),
+        eingabe: ec2::pruefeingabe("DE", false),
+        dicke_mm: 240.,
+        stahl: "B500 Test".into(),
+        dichte: 7850.,
+        ringe_mm: vec![
+            vec![[0., 0.], [5000., 0.], [5000., 4000.], [0., 4000.]],
+            vec![
+                [2000., 1500.],
+                [3000., 1500.],
+                [3000., 2500.],
+                [2000., 2500.],
+            ],
+        ],
+        ..Default::default()
+    };
+    for (i, art) in FAMILIEN.iter().enumerate() {
+        f.lasten.push(Last {
+            fall: format!("K{i}"),
+            art: art.to_string(),
+            element: 0,
+            werte: [0., 0., 0., 8., 5., 1., 3., 1.],
+        });
+    }
+    f.bestaetigt = f.stand();
+    f
+}
+#[test]
+fn stablagen_mit_oeffnung() {
+    for winkel in [0., 33., -60., 90.] {
+        let mut f = beispiel();
+        f.winkel_grad = winkel;
+        let (plan, _) = f.vorbereiten().unwrap();
+        assert!(gleich(plan.netto_m2, 19.));
+        assert_eq!(
+            plan.positionen.iter().map(|p| p.anzahl).sum::<usize>(),
+            plan.staebe.len()
+        );
+        let laenge = plan.staebe.iter().map(|s| s.mm as f64).sum::<f64>();
+        assert!(gleich(
+            plan.kg,
+            laenge * 36. * std::f64::consts::PI * 1e-9 * 7850.
+        ));
+        for st in &plan.staebe {
+            let differenz = minus(st.start_m, st.ende_m);
+            assert!(gleich(
+                dot(differenz, differenz).sqrt() * 1000.,
+                st.mm as f64
+            ));
+            for i in 0..=120 {
+                let t = i as f64 / 120.;
+                let [x, y, _] = std::array::from_fn(|j| {
+                    (st.start_m[j] + t * (st.ende_m[j] - st.start_m[j])) * 1000.
+                });
+                assert!(x.min(5000. - x).min(y).min(4000. - y) >= 41. - 1e-5);
+                let rand = (x - x.clamp(2000., 3000.)).hypot(y - y.clamp(1500., 2500.));
+                assert!(
+                    rand >= 41. - 1e-5,
+                    "Achse bei {x},{y} · Öffnung nur {rand} mm"
+                );
+            }
+        }
+    }
+    let mut f = beispiel();
+    let n = f.rechnen().unwrap();
+    assert!(!n.plan.staebe.is_empty());
+    assert!(n.nachweis.je_element.contains_key(&0));
+    f.ringe_mm[1][0][0] = 2001.;
+    assert!(f.rechnen().is_err());
+    f.ringe_mm[1][0][0] = -1.;
+    assert!(f.vorbereiten().is_err());
+}
+#[test]
+fn tensor_und_vorzeichen() {
+    let v = [11., 22., 3., 4., 5., 6., 7., 8.];
+    assert_eq!(drehen(v, 0., 1., 1.), [22., 11., -3., 5., 4., -6., 8., -7.]);
+    assert_eq!(
+        drehen(v, 1., 0., -1.),
+        [11., 22., -3., -4., -5., 6., -7., 8.]
+    );
+    let (s, c) = 0.37_f64.sin_cos();
+    let w = drehen(drehen(v, c, s, 1.), c, -s, 1.);
+    for i in 0..8 {
+        assert!(gleich(v[i], w[i]));
+    }
+}
+
+#[test]
+#[ignore = "Übergabe aus dem STRUCT-Integrationsfall mit REBAR_PLATTE_ORDNER"]
+fn plan_struct_rebar() {
+    let root = std::env::var_os("REBAR_PLATTE_ORDNER").expect("Ausgabe des STRUCT-Prüffalls");
+    for land in ["DE", "AT"] {
+        let dir = Path::new(&root).join(land);
+        let p = Plan::oeffnen(&dir.join("Platte.kplan"), &AtomicBool::new(false)).unwrap();
+        let data = std::fs::read(dir.join("Bericht.json")).unwrap();
+        let mut r = import::lesen(&data, &p).unwrap();
+        assert!(r.offen.is_empty());
+        assert_eq!(r.felder.len(), 1);
+        let mut f = r.felder.remove(0);
+        assert_eq!(f.land, land);
+        assert_eq!(f.id, "P-01");
+        assert_eq!(f.dicke_mm, 240.);
+        assert_eq!(f.lasten.len(), 10 * f.netz.len());
+        f.eingabe = ec2::pruefeingabe(land, false);
+        f.dichte = 7850.;
+        f.stahl = "Teststahl B500".into();
+        f.lagerlaenge_mm = Some(12000.);
+        f.betrachter = "Synthetischer Softwaretest".into();
+        f.bestaetigt = f.stand();
+        let e = f.rechnen().unwrap();
+        assert!(gleich(e.plan.netto_m2, 19.));
+        assert!(!e.nachweis.je_element.is_empty());
+        assert!(e.nachweis.ohne_bedarf.is_empty());
+        assert_eq!(e.nachweis.raster_mm, e.plan.abstand_mm);
+        assert!(e.nachweis.fehler.iter().any(|e| e.contains("Schrägriss")));
+        assert!(!e
+            .nachweis
+            .offen
+            .iter()
+            .any(|m| m.contains("Gleichgewicht nicht") || m.contains("Kräftegleichgewicht nicht")));
+        println!("{land} · {} Elemente · {} Datensätze · {} Stäbe · {:.3} kg · {} offen · {} Überschreitungen", f.netz.len(),f.lasten.len(),e.plan.staebe.len(),e.plan.kg,e.offen.len(),e.nachweis.fehler.len());
+        let mut falsch: serde_json::Value = serde_json::from_slice(&data).unwrap();
+        falsch["results"][2]["mitte"][0][3] = serde_json::json!(900.);
+        assert!(import::lesen(&serde_json::to_vec(&falsch).unwrap(), &p).is_err());
+        let stand = crate::entwurf::Stand {
+            flaechen: vec![f],
+            ..Default::default()
+        };
+        let datei = dir.join("Bewehrung.json");
+        if !datei.exists() {
+            crate::entwurf::speichern(&datei, &p, &stand).unwrap();
+        }
+        let geladen = crate::entwurf::lesen(&datei, &p).unwrap();
+        assert_eq!(geladen, stand);
+        for ext in ["html", "csv", "json", "dxf"] {
+            let path = dir.join(format!("Flaechenplan.{ext}"));
+            if !path.exists() {
+                ausgabe::speichern(&path, &p, &[(&geladen.flaechen[0], &e)]).unwrap();
+            }
+        }
+        let mut neu = geladen.clone();
+        let f = &mut neu.flaechen[0];
+        let v = varianten::suchen(
+            f,
+            [true, true, false, false],
+            10.,
+            45.,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        println!(
+            "{land} {:?}",
+            v.ergebnisse
+                .iter()
+                .map(|z| (z.raster, z.kg, z.fehler.len(), z.unvollstaendig))
+                .collect::<Vec<_>>()
+        );
+        let beste = v
+            .ergebnisse
+            .iter()
+            .find(|q| q.unvollstaendig == 0 && q.fehler.is_empty())
+            .unwrap();
+        f.rastergrenze = Some(beste.raster);
+        assert!(f.rechnen().is_err());
+        f.bestaetigt = f.stand();
+        let verbessert = f.rechnen().unwrap();
+        assert!(verbessert.nachweis.fehler.is_empty());
+        assert_eq!(verbessert.plan.abstand_mm, beste.tatsaechlich);
+        assert!(gleich(verbessert.plan.kg, beste.kg) && beste.kg > e.plan.kg);
+        let ziel = dir.join("Teilung");
+        std::fs::create_dir_all(&ziel).unwrap();
+        let datei = ziel.join("Bewehrung.json");
+        if !datei.exists() {
+            crate::entwurf::speichern(&datei, &p, &neu).unwrap();
+        }
+        assert_eq!(crate::entwurf::lesen(&datei, &p).unwrap(), neu);
+        for ext in ["html", "csv", "json", "dxf"] {
+            let path = ziel.join(format!("Flaechenplan.{ext}"));
+            if !path.exists() {
+                ausgabe::speichern(&path, &p, &[(&neu.flaechen[0], &verbessert)]).unwrap();
+            }
+        }
+    }
+}

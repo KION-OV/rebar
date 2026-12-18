@@ -11,8 +11,11 @@ mod bemessung;
 mod bogen;
 mod design;
 mod druck;
+mod durchstanzen;
 mod entwurf;
 mod fach;
+mod flaechen;
+mod flaechenstahl;
 mod kollision;
 mod kplan;
 mod laengs;
@@ -40,6 +43,7 @@ fn main() -> Result<(), String> {
     let mut beispiel = false;
     let mut bild = None;
     let mut ausgabe = None;
+    let mut flaechenplan = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -50,6 +54,12 @@ fn main() -> Result<(), String> {
             }
             Some("--planblatt") => {
                 ausgabe = Some(PathBuf::from(args.next().ok_or("HTML-Dateiname fehlt.")?))
+            }
+            Some("--flaechenplan") if flaechenplan.is_none() => {
+                flaechenplan = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("Dateiname mit .html, .dxf, .json oder .csv fehlt.")?,
+                ));
             }
             Some("--check-astra") => return astra::Astra::probe(),
             Some("--check") => pruefen = true,
@@ -74,7 +84,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -113,6 +123,18 @@ fn main() -> Result<(), String> {
             return Err("--entwurf erfordert eine PLAN-Datei.".into());
         }
         stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
+    if let Some(path) = flaechenplan {
+        if ausgabe.is_some() || pruefen || bild.is_some() {
+            return Err("Flächenplan als eigenen Auftrag starten.".into());
+        }
+        let s = stand
+            .as_ref()
+            .ok_or("Einen gespeicherten Entwurf mit Platten oder Wänden laden.")?;
+        s.fach.aktuell(&quelle)?;
+        flaechen::export(&path, &quelle, &s.flaechen)?;
+        println!("Flächenentwurf gespeichert · {}", path.display());
+        return Ok(());
     }
     if let Some(path) = ausgabe {
         let s = stand

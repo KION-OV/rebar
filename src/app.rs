@@ -20,6 +20,7 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Seite {
     Arbeit,
+    Flaechen,
     Modell,
     Projekt,
     Verlauf,
@@ -29,6 +30,7 @@ impl Seite {
     fn titel(self) -> &'static str {
         match self {
             Self::Arbeit => TITEL,
+            Self::Flaechen => "Platten und Wände",
             Self::Modell => "Grundriss und Objekte",
             Self::Projekt => "Projektstand",
             Self::Verlauf => "Bearbeitungsverlauf",
@@ -74,6 +76,7 @@ pub struct App {
     ui: Workspace,
     ki: crate::astra::Astra,
     feldansicht: crate::verlegung::Ansicht,
+    flaechenansicht: crate::flaechen::Sicht,
     menu: Menu,
     grat: bool,
     schmal: bool,
@@ -136,6 +139,7 @@ impl App {
             ui: Workspace::new(c),
             ki: crate::astra::Astra::neu(),
             feldansicht: Default::default(),
+            flaechenansicht: Default::default(),
             menu,
             grat,
             seite,
@@ -282,6 +286,7 @@ impl App {
         self.ki = crate::astra::Astra::neu();
         self.stand = Self::anfang(&self.plan);
         self.feldansicht = Default::default();
+        self.flaechenansicht = Default::default();
         self.gesichert = self.stand.clone();
         self.historie.clear();
         self.wieder.clear();
@@ -428,6 +433,7 @@ impl App {
         }
     }
     pub fn laden(&mut self, s: Stand) {
+        self.flaechenansicht = Default::default();
         self.feldansicht = Default::default();
         self.ki = crate::astra::Astra::neu();
         self.stand = s.clone();
@@ -442,7 +448,13 @@ impl App {
         if let Some(v) = self.auswahl() {
             self.plan.aktiv = v.geschoss;
         }
-        self.weg(Seite::Arbeit);
+        self.weg(
+            if !self.stand.flaechen.is_empty() && self.stand.fach.feld.is_none() {
+                Seite::Flaechen
+            } else {
+                Seite::Arbeit
+            },
+        );
         self.melden("Projekt und Entwurf geöffnet.", false)
     }
     fn import(&mut self) {
@@ -522,6 +534,10 @@ impl App {
         }
         for (titel, z) in [
             (BEREICH, Seite::Arbeit),
+            (
+                "Platten und Wände · Flächenbewehrung · EC2",
+                Seite::Flaechen,
+            ),
             ("Projektstand", Seite::Projekt),
             (
                 if self.plan.eigen() {
@@ -790,6 +806,7 @@ impl App {
                                         Seite::Modell,
                                     ),
                                     (BEREICH, Seite::Arbeit),
+                                    ("Platten und Wände", Seite::Flaechen),
                                     ("Verlauf", Seite::Verlauf),
                                     ("Hilfe", Seite::Hilfe),
                                 ] {
@@ -841,7 +858,13 @@ impl App {
                                 ),
                             ],
                         ),
-                        (GRUPPE, &[(Seite::Arbeit, ID, BEREICH, SYMBOL)]),
+                        (
+                            GRUPPE,
+                            &[
+                                (Seite::Arbeit, ID, BEREICH, SYMBOL),
+                                (Seite::Flaechen, "flaechen", "Platten und Wände", 5),
+                            ],
+                        ),
                         (
                             "ARBEIT",
                             &[
@@ -1142,6 +1165,16 @@ impl App {
             ui.set_width(ui.available_width());
             if seite==Seite::Arbeit&&self.projektleiste(ui,c){return}
             match seite{
+                Seite::Flaechen=>{
+                    let alt=self.stand.clone();
+                    self.flaechenansicht.zeigen(ui,&self.plan,&mut self.stand.flaechen);
+                    if self.stand!=alt {
+                        self.stand.vorschlag=None;
+                        if !(ui.input(|i|i.pointer.any_down())&&self.historie.last().is_some_and(|s|s.titel=="Flächenbewehrung")&&self.gesichert!=alt){
+                           self.merke(alt,"Flächenbewehrung")
+                        }else{self.wieder.clear()}
+                    }
+                }
                 Seite::Arbeit if self.stand.fach.feld.is_some()=>{
                     let alt=self.stand.clone();
                     if self.feldansicht.zeigen(ui,self.stand.fach.feld.as_mut().unwrap(),&self.plan){
@@ -1748,7 +1781,8 @@ impl App {
         let mut entfernen = false;
         let mut binden = false;
         ui.horizontal_wrapped(|ui| {
-            if self.plan.eigen() && self.stand.fach.feld.is_none() {
+            if self.plan.eigen() && self.stand.fach.feld.is_none() && self.stand.flaechen.is_empty()
+            {
                 if ui.button("Projekt öffnen …").clicked() {
                     self.anfordern(Aktion::Oeffnen(Datei::Entwurf), c)
                 }

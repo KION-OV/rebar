@@ -48,6 +48,10 @@ Die abgewickelte Längsansicht verteilt sich automatisch auf nummerierte A3-Blä
 
 **Drucken** · A3 quer, 100 %, keine Anpassung und keine Browser-Kopf- oder Fußzeilen. Auf jedem Zeichnungsblatt die Kontrollstrecke zwischen den Strichmitten mit 100 mm vergleichen. Bei Abweichung die Druckeinstellungen korrigieren. Die Ausgabe bleibt ein Prüfentwurf.
 
+## Platten und Wände
+
+Unter **Platten und Wände** lassen sich Schalen aus einem STRUCT-Bericht zum geöffneten PLAN-Projekt übernehmen oder eigene Flächen mit Öffnungen anlegen. REBAR berechnet die Bewehrung in vier Lagen, vergleicht engere Teilungen und gibt die tatsächlichen Staborte samt Zuschnitt aus. Die [Anleitung](docs/Flaechen.md) erklärt die Schnittgrößen, die Eingabe, die unabhängige Durchstanzprüfung und den Export.
+
 ## Astra mit lokalem Modell
 
 Standardmäßig prüft REBAR geometrisch mit lokalen Regeln. Für freie Anweisungen auf diesem Rechner einen rein lokal betriebenen, OpenAI-kompatiblen Inferenzserver mit JSON-Unterstützung bereitstellen. Unter **KI auf diesem Rechner** Port und Modellname eintragen und den Offlinebetrieb bestätigen. KIONOV_AI_PORT und KIONOV_AI_MODEL können die Felder vorbelegen. Für Grat werden Port 18473 und Modell grat vom gemeinsamen Starter gesetzt. Der lokale Client deaktiviert Thinking und beschränkt Grat auf eine kurze Werkzeugantwort. Mit `--check-astra` lässt sich ein synthetischer Auftrag ohne Projektdatei prüfen. Die Anwendung benötigt dafür curl im Suchpfad. Sie spricht ausschließlich 127.0.0.1 an, ohne Proxy oder Weiterleitungen. Keine Cloud-Modelle oder weiterleitenden Server verwenden.

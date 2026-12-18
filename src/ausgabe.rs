@@ -285,6 +285,7 @@ pub fn dokument(p: &Plan, s: &Stand, alle: bool, csv: bool) -> Result<String, St
                 .unwrap()
             }
             out += "</div>";
+            out += &crate::bemessung::diagramm(f, &s.blatt);
             write!(out,"<h3>Prüfprotokoll · {}</h3><p>{} · Lagen {} · VEd / VRd,max {}</p><ul class='bericht'>",bericht.status(),html(s.blatt.bezug()),match profil.mehrlagig{Some(true)=>"mehrlagig",Some(false)=>"einlagig",None=>"offen"},if profil.ausnutzung.is_empty(){"offen".into()}else{html(&profil.ausnutzung)}).unwrap();
             for zeile in bericht.zeilen() {
                 write!(out, "<li>{}</li>", html(&zeile)).unwrap()
@@ -597,6 +598,7 @@ pub fn protokoll(path: &Path, p: &Plan, s: &Stand) -> Result<(), String> {
                 let raum = p.raum(f, &f.eingabe, &z);
                 raum.ergaenzen(&mut b);
                 out += &raum.html();
+                out += &crate::bemessung::diagramm(f, &s.blatt);
                 write!(out, "<h3>{}</h3><ul>", b.status()).unwrap();
                 for zeile in b.zeilen() {
                     write!(

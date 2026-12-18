@@ -633,7 +633,7 @@ mod tests {
             if !plan.exists() {
                 ausgabe::speichern(&plan, &p, &neu, false, false).unwrap()
             }
-            assert_eq!(std::fs::read_to_string(plan).unwrap(), html);
+            crate::bemessung::zwang::altvergleich(&std::fs::read_to_string(plan).unwrap(), &html);
         }
     }
 }

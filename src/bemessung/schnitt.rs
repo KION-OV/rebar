@@ -608,17 +608,40 @@ fn gzg(e: &Eingabe, s: &Satz, w: &mut Werte, q: &Schnitt, n: f64, m: f64, d: f64
     }
     let diff = ((ss - kt * fct / rho * (1. + q.es / q.ec * rho)).max(0.6 * ss)) / q.es;
     let sr = e.n("k3")? * c + e.n("k124")? * phi / rho;
-    let wk = sr * diff;
-    w.test(
-        "7.3.2 · Mindestbewehrung",
-        s,
-        e.n("rissmin")? / a,
-        format!(
-            "As,eff {} mm² · Projektminimum {} mm²",
-            dez(a),
-            dez(e.n("rissmin")?)
-        ),
-    );
+    let zwang = match &e.zwang {
+        Some(p) => p.zusatz(s.x, s.k[4] > 0.)?,
+        None => 0.,
+    };
+    let wk = sr * (diff + zwang);
+    if e.zwang.is_some() {
+        w.test(
+            "7.3.4 · Stahl mit Zwang",
+            s,
+            (ss + zwang * q.es) / e.n("fyk")?,
+            format!(
+                "σs {} MPa + εZ,II {} ‰ × Es {} MPa",
+                dez(ss),
+                dez(zwang * 1000.),
+                dez(q.es)
+            ),
+        );
+    } else {
+        w.test(
+            "7.3.2 · Mindestbewehrung",
+            s,
+            e.n("rissmin")? / a,
+            format!(
+                "As,eff {} mm² · Projektminimum {} mm²",
+                dez(a),
+                dez(e.n("rissmin")?)
+            ),
+        );
+    }
+    let zusatz = if e.zwang.is_some() {
+        format!(" · zusätzlich εZ,II {} ‰", dez(zwang * 1000.))
+    } else {
+        String::new()
+    };
     w.test(
         if s.art == "SLS_FREQ" {
             "7.3.4 · Riss häufig"
@@ -628,7 +651,7 @@ fn gzg(e: &Eingabe, s: &Satz, w: &mut Werte, q: &Schnitt, n: f64, m: f64, d: f64
         s,
         wk / e.n("wk")?,
         format!(
-            "{info} · x {} · hc,eff {} mm · ρeff {} % · Δε {} ‰ · sr,max {} mm · wk {} / {} mm",
+            "{info} · x {} · hc,eff {} mm · ρeff {} % · Δε {} ‰{zusatz} · sr,max {} mm · wk {} / {} mm",
             dez(x),
             dez(heff),
             dez(100. * rho),
