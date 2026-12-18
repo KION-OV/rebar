@@ -39,6 +39,7 @@ mod stuetzenkorb;
 mod verbund;
 mod verlegung;
 mod vermassung;
+mod zugband;
 
 use eframe::egui;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -53,6 +54,7 @@ fn main() -> Result<(), String> {
     let mut ausgabe = None;
     let mut flaechenplan = None;
     let mut fundamentplan = None;
+    let mut zugbandplan = None;
     let mut stuetzenplan = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
@@ -74,6 +76,12 @@ fn main() -> Result<(), String> {
             Some("--fundamentplan") if fundamentplan.is_none() => {
                 fundamentplan = Some(PathBuf::from(
                     args.next().ok_or("Dateiname mit .html oder .json fehlt.")?,
+                ));
+            }
+            Some("--zugbandplan") if zugbandplan.is_none() => {
+                zugbandplan = Some(PathBuf::from(
+                    args.next()
+                        .ok_or("Dateiname mit .html, .dxf, .json oder .csv fehlt.")?,
                 ));
             }
             Some("--stuetzenplan") if stuetzenplan.is_none() => {
@@ -105,7 +113,7 @@ fn main() -> Result<(), String> {
                 size = [w as f32, h as f32]
             }
             Some("--help" | "-h") => {
-                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
+                println!("{} [Projekt.kplan | Projekt.json | --beispiel] [--entwurf Bewehrung.json] [--check] [--check-astra] [--planblatt Ausgabe.html] [--flaechenplan Ausgabe.html|.json|.dxf|.csv] [--fundamentplan Ausgabe.html|.json] [--zugbandplan Ausgabe.html|.json|.csv|.dxf] [--stuetzenplan Ausgabe.html|.json|.csv|.dxf] [--grat] [--size 1440x900] [--capture Ausgabe.png]",profil::NAME);
                 return Ok(());
             }
             _ if pfad.is_none()
@@ -144,6 +152,30 @@ fn main() -> Result<(), String> {
             return Err("--entwurf erfordert eine PLAN-Datei.".into());
         }
         stand = Some(entwurf::lesen(&path, &quelle)?);
+    }
+    if let Some(path) = zugbandplan {
+        if stuetzenplan.is_some()
+            || ausgabe.is_some()
+            || fundamentplan.is_some()
+            || flaechenplan.is_some()
+            || pruefen
+            || bild.is_some()
+        {
+            return Err("Zugbandplan als eigenen Auftrag starten.".into());
+        }
+        let s = stand
+            .as_ref()
+            .ok_or("Einen gespeicherten Zugbandentwurf laden.")?;
+        s.fach.aktuell(&quelle)?;
+        zugband::ausgeben(
+            &path,
+            &quelle,
+            s.zugband
+                .as_ref()
+                .ok_or("In diesem Entwurf sind keine Zugbänder vorhanden.")?,
+        )?;
+        println!("Zugbandplan gespeichert · {}", path.display());
+        return Ok(());
     }
     if let Some(path) = stuetzenplan {
         if ausgabe.is_some()

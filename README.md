@@ -6,6 +6,8 @@ Bewehrung für Träger, Stützen, Platten, Wände und rechteckige Einzelfundamen
 
 Unter [Stützen](docs/Stuetzenkorb.md) einen bestätigten STRUCT-Stand importieren oder einen eigenen Bewehrungskorb eingeben. `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --stuetzenplan Stuetzenplan.html` gibt den aktuellen Stützenplan aus. Für JSON, CSV und DXF die entsprechende Dateiendung wählen.
 
+Für [Zugbänder und Knoten](docs/Zugband.md) das durchgerechnete Stabwerk aus STRUCT einlesen und die Bewehrung an Konsolen und Stürzen verlegen. Der Zugbandplan enthält Ansichten, Masse und Positionslisten.
+
 Für [Plattenverformungen](docs/Plattenverformung.md) lassen sich in der Fläche durchgehende Streifen beider Bewehrungsrichtungen auswerten. Ein Streifen über einer Öffnung bleibt mit Begründung offen.
 
 Für [Fundamente](docs/Fundament.md) stehen der Import aus STRUCT, die Eingabe am Bauteil und ein eigener Plan zur Verfügung. Mit `kionov-rebar Projekt.kplan --entwurf Bewehrung.json --fundamentplan Fundamentplan.html` lässt sich ein bestätigter Rechenstand auch als HTML oder mit der Endung `.json` als Datensatz ausgeben. Die [Schubfuge nach Abschnitt 6.2.5](docs/Schubfuge.md) gehört zur Trägereingabe.
