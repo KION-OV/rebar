@@ -97,6 +97,8 @@ fn uebernehmen(
         // Projektion ist beides der zuvor ausdrücklich bestätigte PLAN-Punkt.
         let teil = &p.teile[p.index(id).ok_or("PLAN-Objekt fehlt.")?];
         let projektion = Plan {
+            raummodell: Default::default(),
+            raumkennung: String::new(),
             bezug: p.bezug.clone(),
             modell: p.modell.clone(),
             pfad: p.pfad.clone(),

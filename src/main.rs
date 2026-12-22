@@ -48,6 +48,7 @@ mod zugband;
 use eframe::egui;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 fn main() -> Result<(), String> {
+    let mut raum = false;
     let mut args = std::env::args_os().skip(1);
     let mut pfad = None;
     let mut entwurf_pfad = None;
@@ -65,6 +66,9 @@ fn main() -> Result<(), String> {
     let mut stuetzenplan = None;
     let mut size = [1440., 900.];
     while let Some(a) = args.next() {
+        if matches!(a.to_str(), Some("--help" | "-h")) {
+            println!("PLAN-Modell in 3D · Projekt.kplan --plan-3d [--cpu] [--check]");
+        }
         match a.to_str() {
             Some("--entwurf") if entwurf_pfad.is_none() => {
                 entwurf_pfad = Some(PathBuf::from(
@@ -119,6 +123,8 @@ fn main() -> Result<(), String> {
             Some("--check") => pruefen = true,
             Some("--beispiel") => beispiel = true,
             Some("--grat") => grat = true,
+            Some("--plan-3d") => raum = true,
+            Some("--cpu") => {}
             Some("--capture") => {
                 bild = Some(PathBuf::from(
                     args.next().ok_or("Dateiname für Sichtprobe fehlt.")?,
@@ -335,6 +341,19 @@ fn main() -> Result<(), String> {
         println!("Planentwurf gespeichert · {}", path.display());
         return Ok(());
     }
+    if raum {
+        let b = &quelle.bezug;
+        let g = quelle.raummodell.abgleichen(
+            &b.projekt_id,
+            &quelle.raumkennung,
+            &b.revision,
+            &b.digest,
+        )?;
+        if pruefen {
+            println!("{}", g.pruefbericht()?);
+            return Ok(());
+        }
+    }
     if pruefen {
         let d = stand.as_ref().map(|s| s.fach.clone()).unwrap_or_else(|| {
             if beispiel {
@@ -367,14 +386,14 @@ fn main() -> Result<(), String> {
             .with_decorations(false)
     }
     let config = eframe::NativeOptions {
-        renderer: eframe::Renderer::Glow,
         viewport,
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
+    ansicht3d::nativ::starten(
         profil::NAME,
         config,
+        std::env::args_os().any(|a| a == "--cpu"),
         Box::new(move |cc| {
             if capture {
                 cc.egui_ctx.set_pixels_per_point(1.)
@@ -382,6 +401,9 @@ fn main() -> Result<(), String> {
             let mut app = app::App::neu(&cc.egui_ctx, quelle, grat, bild);
             if let Some(s) = stand {
                 app.laden(s)
+            }
+            if raum {
+                app.plan_3d();
             }
             Ok(Box::new(app))
         }),

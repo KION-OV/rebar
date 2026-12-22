@@ -577,7 +577,7 @@ impl Astra {
             } else if ui
                 .add_enabled(
                     self.aktiv && !self.frage.trim().is_empty(),
-                    Button::new("Astra fragen"),
+                    Button::new("Agent fragen"),
                 )
                 .clicked()
             {

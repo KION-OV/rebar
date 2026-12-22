@@ -1,5 +1,7 @@
 # KIONOV.rebar
 
+[PLAN-Modell in 3D öffnen, schneiden und messen](docs/Ansicht3D.md)
+
 **Bewehrungsplanung** · Entwicklungsstand 0.1.0
 
 Bewehrung für Träger, Stützen, Platten, Wände und rechteckige Einzelfundamente planen. Die Fachentwürfe bleiben an die PLAN-Revision gebunden. Die Bemessung verwendet die erste Eurocode-Generation. Offene Nachweise und die Geltung der nationalen Regeln sind vor einer Nutzung im Bauprojekt zu klären.

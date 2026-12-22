@@ -116,6 +116,8 @@ impl Koerper {
     }
 }
 pub struct Plan {
+    pub raummodell: ansicht3d::plan::Grundlage,
+    pub raumkennung: String,
     pub modell: Option<String>,
     pub koerper: Vec<Koerper>,
     pub pfad: Option<std::path::PathBuf>,
@@ -149,6 +151,8 @@ struct Book {
 }
 #[derive(Deserialize)]
 struct Meta {
+    #[serde(rename = "modelId")]
+    model_id: Option<String>,
     project: String,
     uid: String,
     revision: String,
@@ -218,6 +222,8 @@ impl Plan {
     }
     pub fn lokal(id: String) -> Self {
         Self {
+            raummodell: Default::default(),
+            raumkennung: String::new(),
             modell: None,
             pfad: None,
             revision_id: "lokal".into(),
@@ -315,6 +321,8 @@ impl Plan {
             }
         }
         Self {
+            raummodell: ansicht3d::plan::Grundlage::beispiel(BEISPIEL),
+            raumkennung: d["base"]["modelId"].as_str().unwrap_or_default().into(),
             name: "Campus Lindenhof".into(),
             pfad: None,
             revision_id: d["base"]["revisionId"].as_str().unwrap().into(),
@@ -334,8 +342,29 @@ impl Plan {
     }
     pub fn oeffnen(path: &Path, stop: &AtomicBool) -> Result<Self, String> {
         let (bild, rev) = kplan::load(path, stop)?;
+        // Das geprüfte Abbild wird genau einmal gelesen. Die Ansicht hat
+        // keinen eigenen Dateizugriff und erhält nur die Objektgeometrie.
+        let raummodell = ansicht3d::plan::Grundlage::kplan(
+            &bild.project,
+            bild.rows.iter().map(|(token, row)| ansicht3d::plan::Zeile {
+                token,
+                geschoss: row.floor,
+                lokal: row.local,
+                klasse: &row.class,
+                wand: row.host.as_deref(),
+                daten: &row.payload,
+            }),
+            rev.number,
+            &rev.digest,
+        );
         let mut h: Header = serde_json::from_slice(&bild.project)
             .map_err(|e| format!("Projektkopf unbekannt. {e}"))?;
+        let raumkennung = h
+            .modell
+            .as_ref()
+            .or(h.book.meta.model_id.as_ref())
+            .unwrap_or(&h.book.meta.uid)
+            .clone();
         let mass = planmass::normalisieren(&mut h)?;
         let n = h.levels.len();
         if !(1..=512).contains(&n) || h.book.meta.uid.trim().is_empty() {
@@ -510,6 +539,8 @@ impl Plan {
         }
         let meta = h.book.meta;
         Ok(Self {
+            raummodell,
+            raumkennung,
             koerper,
             pfad: Some(path.to_owned()),
             modell: h.modell,

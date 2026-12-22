@@ -6,6 +6,7 @@ publish = false
 description = "KIONOV.rebar · Bewehrungsplanung mit KIONOV.plan"
 
 [dependencies]
+ansicht3d = { package = "kionov-ansicht3d", path = "module/ansicht3d", version = "=0.2.1", features = ["nativ", "plan"] }
 eframe = { version = "=0.31.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
@@ -15,6 +16,10 @@ sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.15", default-features = false }
+
+# Anschlusspläne und Zugbandberichte verwenden den nativen Dateidialog.
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 
 [profile.dev]
 debug = 0
