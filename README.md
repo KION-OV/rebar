@@ -136,8 +136,6 @@ cargo run --locked -- --grat
 
 Die [Entwicklungsanleitung](docs/Entwicklung.md) beschreibt die Codebereiche, den optionalen Windows-Build und die Testdaten. [Design.html](docs/Design.html) nach dem Klonen direkt im Browser öffnen. Die Galerie enthält den laufenden Arbeitsplatz und 2 Entwurfsansichten. Die Anzeige auf GitHub funktioniert über [Design.md](docs/Design.md).
 
-Der [Quellcode von KIONOV.rebar](https://github.com/KION-OV/rebar) ist öffentlich. Die [gemeinsame 3D-Engine](https://github.com/KION-OV/ansicht3d) steht unter [AGPL-3.0-only](module/ansicht3d/LICENSE). Die mitgelieferten Schriften und Symbole behalten ihre jeweiligen [Lizenzhinweise](assets/).
-
 ## Längsbewehrung bearbeiten
 
 Öffne einen Träger und wähle **Längsbewehrung · Bemessung, Verankerung und Stöße**. Unter **Längsbewehrung zuordnen** stehen die Stäbe aus der Trägervorgabe bereit. Ohne Zuordnung bleiben die Linien schematisch und der Auszug umfasst nur Bügel.
@@ -183,3 +181,9 @@ Unter **STRUCT · Schnittgrößen nach Zone und Station** Gesamtträger, Verlege
 REBAR prüft bei `kionov.member-sections/1` die lokale Basis, soweit mitgeliefert, das Elementnetz und die Lastfälle. Auf dem linken Stabteil gelten die negierten lokalen A-Kräfte und die B-Kräfte. Für konstante Linienlasten je Element werden N, Vy und Vz linear aus den Endwerten verglichen. Mt bleibt konstant. Über x in Metern ab Elementanfang ergibt das Integral von Vz die Änderung von My und das negative Integral von Vy die Änderung von Mz. Die Vergleichstoleranz beträgt 10⁻⁶ plus 10⁻⁹ mal Betrag des Vergleichswerts in kN bzw. kNm. Diese Kontrolle ergänzt keine Stationen. Weder der Lastansatz noch die Vollständigkeit der Zwischenextrema werden damit nachgewiesen. Im Bericht gelten höchstens drei Nachkommastellen und ein Anzeigeschwellwert von 10⁻⁹ für numerisches Rauschen. Die JSON-Werte bleiben unverändert.
 
 Der gesonderte Integrationstest erwartet den synthetischen Teststand STRUCT-REBAR-TEST in `REBAR_ABGLEICH`. Mit `cargo test --locked gemeinsamer_nachweis -- --ignored --nocapture` liest er Traeger.kplan und Bericht.json, legt Bewehrung.json nur bei fehlender Datei an und prüft das Wiederöffnen einschließlich HTML- und CSV-Ausgabe.
+
+## Lizenz
+
+Für den [Quellcode von KIONOV.rebar](https://github.com/KION-OV/rebar) gilt die [GNU Affero General Public License](LICENSE) ausschließlich in Version 3 (`AGPL-3.0-only`). Die [gemeinsame 3D-Engine](https://github.com/KION-OV/ansicht3d) verwendet [dieselbe Lizenz](module/ansicht3d/LICENSE).
+
+Für die mitgelieferten Schriften [Inter](assets/Inter-Lizenz.txt) und [Montserrat](assets/Montserrat-Lizenz.txt) sowie die [Lucide-Symbole](assets/Lucide-Lizenz.txt) gelten die jeweils verlinkten Lizenzen. Weitere Abhängigkeiten behalten ihre eigenen Lizenzen.
